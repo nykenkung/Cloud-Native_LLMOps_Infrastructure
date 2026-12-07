@@ -773,11 +773,11 @@ All tiers leverage **Native Multi-Token Prediction (MTP)** speculative decoding 
   wsl --unmount <Host_VHDX_Path>\WSL_Models.vhdx
   wsl --mount --vhd <Host_VHDX_Path>\WSL_Models.vhdx --name models
   wsl -u root chown -R 1000:1000 /mnt/wsl/models
+  sudo ln -sfn /mnt/wsl/models /opt/models
   ```
   ```bash
-  # Step 1: Link /opt/models & install system tuning
-  sudo ln -sfn /mnt/wsl/models /opt/models
-  sudo cp ~/01-Hardware-OS-Configuration/wsl.conf /etc/wsl.conf && sudo chmod 644 /etc/wsl.conf
+  # Step 1: Install base utilities and system tuning
+  
   sudo apt-get update -y && sudo apt-get install -y curl wget jq git ca-certificates gnupg openssh-server
   echo "fs.inotify.max_user_instances=8192" | sudo tee /etc/sysctl.d/99-inotify.conf
   echo "fs.inotify.max_user_watches=1048576" | sudo tee -a /etc/sysctl.d/99-inotify.conf
@@ -837,7 +837,7 @@ All tiers leverage **Native Multi-Token Prediction (MTP)** speculative decoding 
   kubectl apply -f ~/05-External-Secrets-Operator/Google-Cloud-Platform-CSS.yaml
   kubectl get clustersecretstore gcp-secret-store  # Verify READY: True
 
-  # Step 12: Deploy Argo CD with Server-Side Apply
+  # Deploy Argo CD with Server-Side Apply
   kubectl apply -f ~/12-ArgoCD-GitOps/1-ArgoCD-Namespace.yaml
   kubectl apply --server-side --force-conflicts -n argocd -f ~/12-ArgoCD-GitOps/3-ArgoCD-Install.yaml
   kubectl apply -f ~/12-ArgoCD-GitOps/My-ArgoCD-ExternalSecret.yaml
@@ -884,37 +884,34 @@ All tiers leverage **Native Multi-Token Prediction (MTP)** speculative decoding 
 
 ---
 
-### Part 5. High-Availability Storage & Enterprise Databases
+### Part 5. Distributed POSIX Storage & Object Persistence
 * **Architecture & Storage Role:**
-  * **CloudNativePG**: Manages declarative PostgreSQL 16 instances with streaming replication, continuous health checking and automatic failover.
-  * **JuiceFS CSI Driver**: Provides a shared POSIX file system backed by Cloudflare R2 object storage, mounting `/var/lib/juicefs` across worker pods.
+  * **JuiceFS CSI Driver**: Provides a shared ReadWriteMany (RWX) POSIX file system backed by Cloudflare R2 S3 object storage, decoupling persistent cluster volumes from ephemeral worker pods.
+  * **Metadata Separation**: Stores file chunks in Cloudflare R2 while delegating POSIX metadata (`juicefs-postgres-rw:5432`) to the CloudNativePG operator deployed in Part 6.
 * **Core Strengths:**
-  * Guarantees ACID transaction safety for session logs, chat history and API keys with sub-second failover.
+  * Eliminates local disk bottlenecks for shared cluster artifacts with S3-level durability and zero egress fees on Cloudflare R2.
 * **Original Deployment Commands:**
   ```bash
-  # Step 9: Install JuiceFS CSI Driver and StorageClass
+  # Step 9: Install JuiceFS CSI Driver, Cloudflare R2 StorageClass & Metadata DB
   sudo mount --make-shared /
   helm upgrade --install juicefs-csi-driver juicefs/juicefs-csi-driver -n kube-system
   kubectl apply -f ~/09-JuiceFS-CSI-Driver/My-Cloudflare-JuiceFS-ExternalSecret.yaml
   kubectl apply -f ~/09-JuiceFS-CSI-Driver/1-Cloudflare-JuiceFS-StorageClass.yaml
   kubectl apply -f ~/09-JuiceFS-CSI-Driver/2-Cloudflare-JuiceFS-Postgres.yaml
 
-  # Step 10: Deploy CloudNativePG Operator
-  kubectl apply -f ~/10-CloudNativePG/1-CloudNativePG-Namespace.yaml
-  kubectl apply --server-side -f ~/10-CloudNativePG/2-CloudNativePG-Operator.yaml
   ```
 
 ---
 
-### Part 6. Semantic Caching & Converged Vector Engine
+### Part 6. Converged Enterprise Databases, Vector Engine & Semantic Cache
 * **Architecture & Storage Role:**
-  * **Valkey Cache (Redis 8.0)**: Deploys high-throughput LRU semantic response cache (`valkey-svc.litellm.svc:6379`) in the `litellm` namespace, slashing repeat query latency from ~3000ms to under 50ms.
-  * **CloudNativePG pgvector**: PostgreSQL 17.2 native `vector` extension (0.8.0) handles all Open-WebUI RAG embeddings directly in `open-webui-db`.
+  * **CloudNativePG (PostgreSQL 17.2 HA + `pgvector` 0.8.0)**: Serves as the unified relational and vector database layer, managing declarative streaming replication, automatic failover, and native HNSW/IVFFlat vector indexing across `open-webui-db` (RAG embeddings & user state), `litellm-db` (audit logs & virtual keys), and `juicefs` metadata.
+  * **Valkey Cache (Redis 8.0 Drop-In)**: Deploys a high-throughput in-memory LRU semantic response cache (`valkey-svc.litellm.svc:6379`) in the `litellm` namespace, slashing repeat query latency from ~3000ms to under 50ms.
 * **Core Strengths:**
-  * Sub-millisecond vector cosine distance (`<=>`) retrieval and sub-50ms cache hits without managing redundant database clusters.
+  * Consolidates ACID relational storage and sub-millisecond cosine vector retrieval (`<=>`) into a single PostgreSQL operator, eliminating standalone vector DB overhead, while offloading repetitive LLM inference hits to Valkey.
 * **Original Deployment Commands:**
   ```bash
-  # Step 10: Deploy CloudNativePG PostgreSQL Operator & pgvector
+  # Step 10: Deploy CloudNativePG Operator & pgvector Extension
   kubectl apply -f ~/10-CloudNativePG/1-CloudNativePG-Namespace.yaml
   kubectl apply --server-side -f ~/10-CloudNativePG/2-CloudNativePG-Operator.yaml
 
@@ -1154,28 +1151,28 @@ To set up passwordless SSH authentication between your preferred client OS and U
 
 Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode contract: **no argument** installs (or re-applies YAML/Helm manifests and triggers a rolling restart if already deployed), **`-test`** executes live health/API checks, and **`-delete`** tears down the module cleanly. Deploy foundational layers `[1]` -> `[4]` sequentially via `Menu.sh` or individually:
 
-1. **Module `[1]` — Hardware, WSL2 OS & `/opt/models` Partition (`01-Hardware-OS-Configuration.sh`):**
+1. **Module `[1]` - Hardware, WSL2 OS & `/opt/models` Partition (`01-Hardware-OS-Configuration.sh`):**
    * **What It Does:** Configures `/etc/wsl.conf` (`systemd=true`, `mount --make-rshared /`), writes `/etc/sysctl.d/99-inotify.conf` (`max_user_instances=8192`, `max_user_watches=1048576` for eBPF/K8s), and installs base CLI tools (`curl`, `wget`, `jq`, `git`, `ca-certificates`, `gnupg`, `openssh-server`). On Windows WSL2 hosts, ensure your dedicated 512GB `WSL_Models.vhdx` is mounted (`wsl --mount --vhd <Host_VHDX_Path>\WSL_Models.vhdx --name models`) and symlinked to `/opt/models` (`sudo ln -sfn /mnt/wsl/models /opt/models`).
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/01-Hardware-OS-Configuration.sh       # Or: Menu.sh 1
      ~/00-Installation-Testing/01-Hardware-OS-Configuration.sh -test # Or: Menu.sh B
      ```
-2. **Module `[2]` — AMD ROCm & DXG Hardware Passthrough (`02-AMD-ROCm-DXG.sh`):**
+2. **Module `[2]` - AMD ROCm & DXG Hardware Passthrough (`02-AMD-ROCm-DXG.sh`):**
    * **What It Does:** Verifies host `/dev/dxg` device virtualization, symlinks `/usr/lib/librocdxg.so` -> `/opt/rocm/lib/librocdxg.so`, and deploys the `amd-rocdxg-deploy` verification Pod (`02-AMD-ROCm-DXG/`) to test GPU compute availability.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/02-AMD-ROCm-DXG.sh       # Or: Menu.sh 2
      ~/00-Installation-Testing/02-AMD-ROCm-DXG.sh -test # Or: Menu.sh C
      ```
-3. **Module `[3]` — K3s Cluster & Public OIDC Discovery (`03-Kubernetes.sh`):**
+3. **Module `[3]` - K3s Cluster & Public OIDC Discovery (`03-Kubernetes.sh`):**
    * **What It Does:** Installs K3s (`--disable traefik`) with `/etc/rancher/k3s/config.yaml` declaring the RFC 8414 OIDC Issuer, writes user `~/.kube/config` (`0644` server config / `0600` user config), waits for `/readyz`, and exports `K8s-OIDC-Provider/.well-known/openid-configuration` & `jwks.json`.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/03-Kubernetes.sh       # Or: Menu.sh 3
      ~/00-Installation-Testing/03-Kubernetes.sh -test # Or: Menu.sh D
      ```
-4. **Module `[4]` — Helm 3 & Official Chart Repositories (`04-Helm.sh`):**
+4. **Module `[4]` - Helm 3 & Official Chart Repositories (`04-Helm.sh`):**
    * **What It Does:** Installs Helm 3 and runs `~/04-Helm/init-helm-repos.sh` to register 8 verified chart repositories (`ingress-nginx`, `tailscale`, `external-secrets`, `argo`, `falcosecurity`, `juicefs`, `prometheus-community`, `kedacore`).
    * **Commands & Verify:**
      ```bash
@@ -1187,7 +1184,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
 
 ### Phase 4: Keyless SecretOps, Mesh VPN, Zero-Trust Tunnel & Air-Gapped LAN Ingress (`Modules [5]`–`[8]`)
 
-1. **Module `[5]` — External Secrets Operator (`05-External-Secrets-Operator.sh`):**
+1. **Module `[5]` - External Secrets Operator (`05-External-Secrets-Operator.sh`):**
    * **What It Does:** Creates the `external-secrets` namespace, installs Helm chart `external-secrets`, loads `05-External-Secrets-Operator/wif-credentials.json` into `gcp-wif-config`, applies `Google-Cloud-Platform-CSS.yaml` (`ClusterSecretStore: gcp-secret-store`), and forces cluster-wide secret synchronization across all 13 `ExternalSecrets` (see the detailed 7-step WIF walkthrough immediately below).
    * **Air-Gapped Offline Option:** If deploying completely offline without GCP WIF or Cloudflare, bootstrap local Kubernetes Secrets before starting Modules `[16]`–`[21]`:
      ```bash
@@ -1204,21 +1201,21 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
      ~/00-Installation-Testing/05-External-Secrets-Operator.sh       # Or: Menu.sh 5
      ~/00-Installation-Testing/05-External-Secrets-Operator.sh -test # Or: Menu.sh F
      ```
-2. **Module `[6]` — Tailscale Operator WireGuard Mesh (`06-Tailscale-Operator.sh`):**
+2. **Module `[6]` - Tailscale Operator WireGuard Mesh (`06-Tailscale-Operator.sh`):**
    * **What It Does:** Applies `My-Tailscale-ExternalSecret.yaml` (`operator-oauth`), installs `tailscale/tailscale-operator`, and configures `2-Tailscale-ProxyGroup.yaml` (`tailscale-pg`) for encrypted remote access across cluster subnets.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/06-Tailscale-Operator.sh       # Or: Menu.sh 6
      ~/00-Installation-Testing/06-Tailscale-Operator.sh -test # Or: Menu.sh G
      ```
-3. **Module `[7]` — Cloudflare Zero Trust Tunnel & DNS Sync (`07-Cloudflare-Tunnel.sh`):**
+3. **Module `[7]` - Cloudflare Zero Trust Tunnel & DNS Sync (`07-Cloudflare-Tunnel.sh`):**
    * **What It Does:** Deploys `cloudflare-kv` RBAC/ServiceAccounts, `7-Cloudflare-KV-CronJob.yaml` (hourly DNS/KV synchronization), and dual-replica `8-Cloudflared-Tunnel-Deployment.yaml` routing `chat.kung.nyc`, `api.kung.nyc`, `search.kung.nyc`, `audio.kung.nyc`, `argocd.kung.nyc`, `falco.kung.nyc`, and `grafana.kung.nyc` outbound without opening router ports. *(Or supply `cloudflare-kv-secret` manually via `CLOUDFLARE_TUNNEL_ID` if bootstrapping pre-ESO.)*
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/07-Cloudflare-Tunnel.sh       # Or: Menu.sh 7
      ~/00-Installation-Testing/07-Cloudflare-Tunnel.sh -test # Or: Menu.sh H
      ```
-4. **Module `[8]` — Ingress-Nginx LAN Controller (`08-Ingress-Nginx.sh`):**
+4. **Module `[8]` - Ingress-Nginx LAN Controller (`08-Ingress-Nginx.sh`):**
    * **What It Does:** Deploys `ingress-nginx` with `controller.hostNetwork=true` and `ClusterIP` on ports `:80/:443`, enabling zero-internet LAN routing via `*.192.168.1.3.sslip.io` (`open-webui.192.168.1.3.sslip.io`, `litellm.192.168.1.3.sslip.io`, `search.192.168.1.3.sslip.io`, `crispasr.192.168.1.3.sslip.io`).
    * **Commands & Verify:**
      ```bash
@@ -1226,7 +1223,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
      ~/00-Installation-Testing/08-Ingress-Nginx.sh -test # Or: Menu.sh I
      ```
 
-**End-to-End Keyless SecretOps Walkthrough (`Module [5]` — GCP WIF + GitHub Pages OIDC + Argo CD):**
+**End-to-End Keyless SecretOps Walkthrough (`Module [5]` - GCP WIF + GitHub Pages OIDC + Argo CD):**
 * **Step 1 (Public OIDC Trust):** Export K3s public signing keys (`K8s-OIDC-Provider/.well-known/openid-configuration`, `jwks.json`, `.nojekyll`) to GitHub Pages so GCP can cryptographically verify K3s tokens
 * **Step 2 (Install ESO Controller):** Deploy `external-secrets` via `05-External-Secrets-Operator.sh` or Argo CD Web UI to establish the `ExternalSecret` & `ClusterSecretStore` CRDs in Kubernetes
 * **Step 3 (GCP IAM & WIF Federation):** Create GCP Service Account (`cisc4900-es-accessor`) and Workload Identity Pool trusting the GitHub Pages OIDC Issuer, generating `05-External-Secrets-Operator/wif-credentials.json`
@@ -1449,21 +1446,21 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
 ---
 ### Phase 5: Distributed Storage, High-Availability PostgreSQL & Semantic Cache (`Modules [9]`–`[11]`)
 
-1. **Module `[9]` — JuiceFS CSI Driver & Cloudflare R2 Storage (`09-JuiceFS-CSI-Driver.sh`):**
+1. **Module `[9]` - JuiceFS CSI Driver & Cloudflare R2 Storage (`09-JuiceFS-CSI-Driver.sh`):**
    * **What It Does:** Configures shared root mount propagation (`mount --make-shared /`), installs Helm chart `juicefs/juicefs-csi-driver` into `kube-system`, applies `My-Cloudflare-JuiceFS-ExternalSecret.yaml`, provisions `StorageClass: cloudflare-juicefs-sc`, and deploys the dedicated PostgreSQL metadata cluster (`2-Cloudflare-JuiceFS-Postgres.yaml`).
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/09-JuiceFS-CSI-Driver.sh       # Or: Menu.sh 9
      ~/00-Installation-Testing/09-JuiceFS-CSI-Driver.sh -test # Or: Menu.sh J
      ```
-2. **Module `[10]` — CloudNativePG HA Operator & Native `pgvector` (`10-CloudNativePG.sh`):**
+2. **Module `[10]` - CloudNativePG HA Operator & Native `pgvector` (`10-CloudNativePG.sh`):**
    * **What It Does:** Deploys CloudNativePG Operator v1.25.0 (`--server-side`) in `cnpg-system`, registers `clusters.postgresql.cnpg.io` CRDs, and verifies/initializes the native PostgreSQL 17.2 `vector` extension (`CREATE EXTENSION IF NOT EXISTS vector;`) inside `open-webui-db`.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/10-CloudNativePG.sh       # Or: Menu.sh 10
      ~/00-Installation-Testing/10-CloudNativePG.sh -test # Or: Menu.sh K
      ```
-3. **Module `[11]` — Valkey 8.0 Semantic Cache (`11-Valkey-Cache.sh`):**
+3. **Module `[11]` - Valkey 8.0 Semantic Cache (`11-Valkey-Cache.sh`):**
    * **Purpose & Manifests:** High-throughput Redis 8.0 drop-in semantic response cache (`valkey-svc.litellm.svc:6379`, `--maxmemory 2gb`, `allkeys-lru`) for LiteLLM Gateway, eliminating redundant GPU compute and slashing repeated RAG query latencies from ~3,000ms to <50ms. Manifests in `11-Valkey-Cache/` (`1-LiteLLM-Valkey-Namespace.yaml`, `2-Valkey-Service.yaml`, `3-Valkey-NetworkPolicy.yaml`, `4-Valkey-Deployment.yaml`).
    * **Commands & Verify:**
      ```bash
@@ -1476,28 +1473,28 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
 
 ### Phase 6: Declarative GitOps, Modern eBPF Defense, LGTM Observability & KEDA (`Modules [12]`–`[15]`)
 
-1. **Module `[12]` — Argo CD GitOps Engine (`12-ArgoCD-GitOps.sh`):**
+1. **Module `[12]` - Argo CD GitOps Engine (`12-ArgoCD-GitOps.sh`):**
    * **What It Does:** Installs Argo CD via Server-Side Apply (`3-ArgoCD-Install.yaml`), syncs Bcrypt admin password from GCP (`My-ArgoCD-ExternalSecret.yaml`), and exposes HTTPS Ingress (`https://argocd.kung.nyc` / `argocd.192.168.1.3.sslip.io` with `backend-protocol: HTTPS`).
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/12-ArgoCD-GitOps.sh       # Or: Menu.sh 12
      ~/00-Installation-Testing/12-ArgoCD-GitOps.sh -test # Or: Menu.sh M
      ```
-2. **Module `[13]` — Falco Runtime eBPF Defense & Sidekick UI (`13-Falco-Security.sh`):**
+2. **Module `[13]` - Falco Runtime eBPF Defense & Sidekick UI (`13-Falco-Security.sh`):**
    * **What It Does:** Deploys Falco using the zero-module `modern_ebpf` kernel probe (`My-Falco-Config.yaml`), enables Falcosidekick Web UI (`https://falco.kung.nyc`, `:2802`), and secures authentication via `My-Falco-ExternalSecret.yaml`.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/13-Falco-Security.sh       # Or: Menu.sh 13
      ~/00-Installation-Testing/13-Falco-Security.sh -test # Or: Menu.sh N
      ```
-3. **Module `[14]` — Grafana & Prometheus LGTM Stack (`14-Grafana-Prometheus-Stack.sh`):**
+3. **Module `[14]` - Grafana & Prometheus LGTM Stack (`14-Grafana-Prometheus-Stack.sh`):**
    * **What It Does:** Installs `kube-prometheus-stack` in `grafana`, provisions Grafana admin credentials (`My-Grafana-ExternalSecret.yaml`), imports the custom LLM/ROCm dashboard (`3-Grafana-LLaMAcpp-ROCm.yaml`, UID `cisc4900-llamacpp-rocm`), and exposes `https://grafana.kung.nyc`.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/14-Grafana-Prometheus-Stack.sh       # Or: Menu.sh 14
      ~/00-Installation-Testing/14-Grafana-Prometheus-Stack.sh -test # Or: Menu.sh O
      ```
-4. **Module `[15]` — KEDA Event-Driven Autoscaler (`15-KEDA-Autoscaler.sh`):**
+4. **Module `[15]` - KEDA Event-Driven Autoscaler (`15-KEDA-Autoscaler.sh`):**
    * **What It Does:** Deploys KEDA in `keda` namespace and applies `1-LLaMAcpp-KEDA-ScaledObject.yaml` querying Prometheus `sum(llamacpp:requests_processing{namespace="llamacpp-rocm"})`.
    * **Commands & Verify:**
      ```bash
@@ -1509,7 +1506,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
 
 ### Phase 7: Flagship Inference, Cross-Encoder Reranker, Gateway, WebUI, Search & CrispASR Voice Studio (`Modules [16]`–`[21]`)
 
-1. **Module `[16]` — llama.cpp ROCm GPU Inference Server (`16-LLaMAcpp-ROCm.sh`):**
+1. **Module `[16]` - llama.cpp ROCm GPU Inference Server (`16-LLaMAcpp-ROCm.sh`):**
    * **What It Does:** Mounts `/dev/dxg`, `/usr/lib/wsl/lib`, `/opt/rocm/lib/librocdxg.so`, and `/opt/models` read-only into `llamacpp-rocm-deploy` (`ghcr.io/ggml-org/llama.cpp:server-rocm`, `strategy: Recreate`). Configures `My-LLaMAcpp-Config.yaml` (`models-preset.ini`) to serve `Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q4_K_M.gguf` (`alias = default`) with `mmproj-BF16.gguf`, Native MTP (`--spec-type draft-mtp --spec-draft-n-max 2`), `-ngl 90` on 64GB UMA VRAM, `ctx-size = 32768`, `cache-type-k/v = q8_0`, and ESO-synced internal Bearer authentication (`llamacpp-api-key`). Isolated by `6-LLaMAcpp-NetworkPolicy.yaml` to allow ingress strictly from `litellm`, `grafana`, and `llamacpp-rocm`.
    * **Commands & Verify:**
      ```bash
@@ -1518,7 +1515,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
      ~/00-Installation-Testing/16-LLaMAcpp-ROCm.sh -test   # Or: Menu.sh Q (Checks Running pods & :8080/health)
      ```
 
-2. **Module `[17]` — RAG Retrieval Reranker (`17-RAG-Retrieval-Reranker.sh` — `ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF`):**
+2. **Module `[17]` - RAG Retrieval Reranker (`17-RAG-Retrieval-Reranker.sh` - `ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF`):**
    * **Architectural Role & Two-Stage Precision Retrieval:**
      * Stage 1 vector search in CloudNativePG `pgvector` (bi-encoder cosine distance `<=>`, `RAG_TOP_K: "5"`, `ENABLE_RAG_HYBRID_SEARCH: "true"`) prioritizes broad recall, which can return semantic distractors sharing keywords. Stage 2 sends candidate chunks to `llamacpp-reranker-svc.llamacpp-rocm.svc:8081/v1/rerank`, where `Qwen3-Reranker-0.6B` acts as a cross-encoder jointly attending over `(query, document)` pairs (`--reranking --pooling rank`) to score true semantic relevance (`RAG_RELEVANCE_THRESHOLD: "0.2"`), preventing irrelevant chunks from polluting the 35B MoE prompt.
      * **Decoupled CPU Microservice vs. In-Pod Reranking:** Offloads reranking from Open-WebUI's previous in-pod `BAAI/bge-reranker-v2-m3` Python runtime into a standalone `ghcr.io/ggml-org/llama.cpp:server` pod (`1–4` CPU cores, `1Gi–4Gi` RAM, zero GPU VRAM contention). This prevents Open-WebUI startup stalls and OOM spikes while keeping 64GB GPU UMA VRAM dedicated to the 35B LLM.
@@ -1536,7 +1533,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
      ~/00-Installation-Testing/103-Test-RAG-Benchmark.sh           # Full pgvector + /v1/rerank end-to-end eval
      ```
 
-3. **Module `[18]` — LiteLLM Multi-Model API Gateway (`18-LiteLLM-Gateway.sh`):**
+3. **Module `[18]` - LiteLLM Multi-Model API Gateway (`18-LiteLLM-Gateway.sh`):**
    * **What It Does:** Deploys dual-replica `litellm-deploy` (`ghcr.io/berriai/litellm:main-stable`) backed by CloudNativePG `litellm-postgres` (`litellm-db`), Valkey semantic cache (`valkey-svc.litellm.svc:6379`), Prometheus callbacks, and `STORE_MODEL_IN_DB="False"` (preventing DB truncation of 32K context). Routes wildcard LLM traffic (`*`) -> `llamacpp-rocm-svc:8080/v1`, TTS (`thewh1teagle/kokoro-onnx`) -> `crispasr-svc:8000/v1`, and STT (`cstr/qwen3-asr-0.6b-GGUF`) -> `crispasr-svc:8000/v1`, exposed publicly at `https://api.kung.nyc` (`litellm.192.168.1.3.sslip.io` on LAN).
    * **Commands & Verify:**
      ```bash
@@ -1544,7 +1541,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
      ~/00-Installation-Testing/18-LiteLLM-Gateway.sh -test # Or: Menu.sh S
      ```
 
-4. **Module `[19]` — Open-WebUI Conversational Portal (`19-Open-WebUI.sh`):**
+4. **Module `[19]` - Open-WebUI Conversational Portal (`19-Open-WebUI.sh`):**
    * **What It Does:** Deploys `open-webui-deploy` (`open-webui-svc:8080`) exposed at `https://chat.kung.nyc` (`open-webui.192.168.1.3.sslip.io`). Wires `My-Open-WebUI-Config.yaml` and ESO secret `my-open-webui-secret` to LiteLLM (`http://litellm-svc.litellm.svc:4000/v1`), CloudNativePG `pgvector` (`open-webui-db`), External Reranker (`http://llamacpp-reranker-svc.llamacpp-rocm.svc:8081/v1/rerank`), SearXNG (`:8080/search`), and CrispASR audio (`http://crispasr-svc.crispasr.svc:8000/v1`).
    * **Commands & Verify:**
      ```bash
@@ -1552,7 +1549,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
      ~/00-Installation-Testing/19-Open-WebUI.sh -test # Or: Menu.sh T (Tests /health, Reranker DNS/NetPol & LAN Ingress)
      ```
 
-5. **Module `[20]` — SearXNG + Crawl4AI Federated Search & Markdown Crawler (`20-SearXNG-Crawl4AI.sh`):**
+5. **Module `[20]` - SearXNG + Crawl4AI Federated Search & Markdown Crawler (`20-SearXNG-Crawl4AI.sh`):**
    * **Purpose & Manifests:** Dual-container Pod (`searxng-deploy`) providing privacy-preserving intranet/internet search aggregation (`https://search.kung.nyc`, `searxng-svc.searxng.svc:8080`, JSON API enabled, rate-limiter disabled) paired with asynchronous headless markdown extraction (`crawl4ai-svc.searxng.svc:11235`). Manifests in `20-SearXNG-Crawl4AI/`.
    * **Commands & Verify:**
      ```bash
@@ -1561,13 +1558,13 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
      ~/00-Installation-Testing/20-SearXNG-Crawl4AI.sh -delete  # Or: Menu.sh U-
      ```
 
-6. **Module `[21]` — CrispASR Audio Engine (`21-CrispASR-Audio.sh` — `thewh1teagle/kokoro-onnx` TTS + `cstr/qwen3-asr-0.6b-GGUF` STT):**
+6. **Module `[21]` - CrispASR Audio Engine (`21-CrispASR-Audio.sh` - `thewh1teagle/kokoro-onnx` TTS + `cstr/qwen3-asr-0.6b-GGUF` STT):**
    * **1) Minimal `python:3.12-slim-bookworm` Runtime & Dual-Engine Stack (`3-CrispASR-Kokoro-ONNX-Deployment.yaml`):**
      * Runs cleanly on `docker.io/library/python:3.12-slim-bookworm` (`4–16` CPU cores, `4Gi–16Gi` RAM, `/tmp` 1Gi `emptyDir`, `/opt/models` read-only) without multi-gigabyte PyTorch/CUDA bloat.
      * **First-Boot Native Compilation & HostPath Persistence:** Until `/opt/crispasr/venv/.ready_cpu_kokoro_onnx_v1` exists, the container installs ephemeral `build-essential`, `cmake`, and `libgomp1`, saves `libgomp.so.1*` to `/opt/crispasr/lib`, builds `/opt/crispasr/venv` with `fastapi`, `uvicorn`, `python-multipart`, `numpy`, `crispasr`, `kokoro-onnx`, `onnxruntime`, `"misaki[zh,ja]"`, host-CPU-compiled `pyopenjtalk`, `unidic`, and `static-ffmpeg`, downloads the full latest **UniDic** dictionary (`python -m unidic download`), symlinks static `ffmpeg`/`ffprobe` into the venv, and cleans `apt` caches. All subsequent pod restarts boot immediately via the marker file.
      * **TTS (`https://github.com/thewh1teagle/kokoro-onnx`):** Loads `kokoro-v1.0.onnx` + `voices-v1.0.bin` (`/opt/models/thewh1teagle__kokoro-onnx`, 54 voices across 9 languages + OpenAI aliases, `TTS_THREADS=8`), combining built-in `espeak-ng` G2P with `misaki[zh,ja]` (`ZHG2P` Mandarin + `JAG2P` backed by full `unidic` & compiled `pyopenjtalk`) and streaming through `ffmpeg` (`mp3`, `opus`, `aac`, `flac`, `wav`, `pcm`).
      * **STT (`cstr/qwen3-asr-0.6b-GGUF`):** Loads `/opt/models/cstr__qwen3-asr-0.6b-GGUF/qwen3-asr-0.6b-q4_k-imatrix.gguf` via `crispasr.Session(..., backend="qwen3", n_threads=12)` on CPU for `/v1/audio/transcriptions` and `/v1/audio/translations`.
-   * **2) Interactive Online Web Studio (`My-CrispASR-Kokoro-ONNX-WebUI.yaml` — `https://audio.kung.nyc`):**
+   * **2) Interactive Online Web Studio (`My-CrispASR-Kokoro-ONNX-WebUI.yaml` - `https://audio.kung.nyc`):**
      * **Themes, Languages & API Configuration Drawer:** Features **5 switchable color themes** (`Cyber`, `Emerald`, `Sunset`, `Rose`, `Ocean`), Light/Dark mode toggle, multi-locale interface switcher (`en-US`, `en-GB`, `zh-TW`, `zh-CN`, `ja-JP`), live `TTS (8T)` / `STT (12T)` status dots, customizable **API Base URL & Bearer Token** inputs (`Test Connection & Load Models`, custom `TTS`/`STT` model dropdowns), adjustable `Highlight Font Size` (14–26px), `Waveform Color Palette` (`Match Theme`, `Rainbow Spectrum`, `Solar Fire`, `Northern Aurora`, `Cyber Neon`), and live **Server Rules Status** inspection across all 11 flags.
      * **Duration-Computed Word Highlighting & 5 Audio Filter Visualizers:** Synthesizes queued sentence chunks and computes per-token active highlight windows dynamically from each audio segment's actual playback duration (`assignTimingsFromDuration`), enabling live karaoke tracking where clicking any highlighted word jumps playback directly to that timestamp. Includes 5 Web Audio `AnalyserNode` spectrum/filter visualizers (`Neon Bars`, `Mirror Wave`, `Aurora Ribbon`, `LED Peak`, `Pulse Ring`), `0.5x–2.0x` voice & `0.75x–2.0x` playback rate controls, `-5s`/`+5s` seek, `Loop`, merged audio download, and 15-item **Session History**.
      * **STT & Subtitle Export Studio:** Accepts drag-and-drop media uploads or live browser `MediaRecorder` microphone capture across 12 languages, exporting editable `Transcript`, clickable `Timeline Cues`, `SRT`, and `WebVTT` tabs (`.srt`/`.vtt` download) plus one-click **`Send to TTS`**.
@@ -1649,7 +1646,7 @@ Every module script (`01-*.sh` through `21-*.sh`) enforces a uniform 3-mode cont
 ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
 ```
 
-**Example Output — Utilities `[90]` (`90-Cluster-Maintenance.sh`) & `[91]` (`91-Check-Resource-Capacity.sh`):**
+**Example Output - Utilities `[90]` (`90-Cluster-Maintenance.sh`) & `[91]` (`91-Check-Resource-Capacity.sh`):**
 <pre>
 $ ~/00-Installation-Testing/90-Cluster-Maintenance.sh 1
 ================================================================================
@@ -1684,7 +1681,7 @@ porsche   1420m        5%       13148Mi         41%
  [Storage - Disk ]  RootFS Used: 38.4 GB / Total Capacity: 1006.9 GB (3.8%) | Free: 968.5 GB
 </pre>
 
-**Example Output — Utilities `[92]`–`[94]` & `[99]` (DB CLI, DB Backup, Model Download & ESO Export):**
+**Example Output - Utilities `[92]`–`[94]` & `[99]` (DB CLI, DB Backup, Model Download & ESO Export):**
 <pre>
 # [92] PostgreSQL / Valkey Interactive CLI
 Select database CLI [Blank to Return]: <b>1</b>
@@ -1710,7 +1707,7 @@ Select Action [1-3, Blank to Quit]: <b>1</b>
 ================================================================================
 </pre>
 
-**Example Output — Utilities `[95]` (`95-Implement-LLM.sh`), `[96]` (`96-LLM-Stream-Chat.sh`) & `[97]` (`97-Audio-TTS-STT.sh`):**
+**Example Output - Utilities `[95]` (`95-Implement-LLM.sh`), `[96]` (`96-LLM-Stream-Chat.sh`) & `[97]` (`97-Audio-TTS-STT.sh`):**
 <pre>
 ======================================================================================
  [95] Cluster LLM & Audio Model Manager
@@ -1880,7 +1877,7 @@ Enter choice [0-4] (Blank to Exit): <b>0</b>
   5. **NetworkPolicy Lateral Movement Pen-Test:** Executes `curl` from `default` sandbox pod toward `llamacpp-rocm-svc:8080` and `litellm-postgres-rw:5432`, asserting timeouts/blocks.
   6. **API SQLi Fuzzing & Path Traversal:** Sends `' OR 1=1 --` to LiteLLM (asserting `400`/`403`/`404`/`422`, never `500`) and `/../../../../etc/passwd` to Ingress-Nginx.
   7. **Live Falco eBPF Sensor Verification:** Reads `/etc/shadow` inside the sandbox pod and confirms Falco kernel eBPF rules fire an alert within 30s.
-* **Engineering Purpose:** Proves zero-trust boundaries actively enforce isolation under real exploitation attempts—catching permissive `ClusterRoleBindings`, accidental plaintext env secrets, missing `NetworkPolicy` selectors, or disabled eBPF probes.
+* **Engineering Purpose:** Proves zero-trust boundaries actively enforce isolation under real exploitation attempts, catching permissive `ClusterRoleBindings`, accidental plaintext env secrets, missing `NetworkPolicy` selectors, or disabled eBPF probes.
 * **Key Features & Advantages:** Combines static Kubernetes API auditing with live adversarial pod execution and real kernel syscall triggering (with `trap` auto-cleanup of ephemeral `sec-pentest-*` pods), proving Falco eBPF detection works end-to-end rather than merely checking pod `Running` status.
 
 **Run Diagnostic Command:**
