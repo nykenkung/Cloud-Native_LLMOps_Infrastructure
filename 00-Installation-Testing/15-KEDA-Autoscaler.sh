@@ -3,7 +3,8 @@
 #  [15] KEDA Event-Driven Autoscaler
 #  Kubernetes Event-Driven Autoscaling (KEDA) & ScaledObjects
 #
-#  Usage: ./15-KEDA-Autoscaler.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./15-KEDA-Autoscaler.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -e
 
@@ -18,9 +19,20 @@ fi
 fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
-  helm upgrade --install keda kedacore/keda -n keda --create-namespace || true
-  kubectl apply -f "$HOME/15-KEDA-Autoscaler/1-LLaMAcpp-KEDA-ScaledObject.yaml" || true
-  echo "=== [15 Installation Finished Successfully] ==="
+  local already_installed=0
+  if helm status keda -n keda >/dev/null 2>&1; then
+    already_installed=1
+  fi
+
+  kubectl apply -f "$HOME/15-KEDA-Autoscaler"
+  helm upgrade --install keda kedacore/keda -n keda --create-namespace
+
+  if [ "$already_installed" -eq 1 ]; then
+    kubectl rollout restart deploy -n keda 2>/dev/null || true
+    echo "=== [15 Re-apply & Rollout Restart Completed Successfully] ==="
+  else
+    echo "=== [15 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
@@ -35,27 +47,19 @@ do_test() {
   echo "=== [15 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  do_install
-  kubectl rollout restart deploy -n keda 2>/dev/null || true
-  echo "=== [15 Restart/Rollover Completed Successfully] ==="
+do_delete() {
+  kubectl delete ns keda --ignore-not-found
+  helm uninstall keda -n keda --ignore-not-found
+  kubectl delete -f "$HOME/15-KEDA-Autoscaler" --ignore-not-found
+  echo "=== [15 Deletion Completed Successfully] ==="
 }
 
-do_uninstall() {
-  [ -f "$HOME/15-KEDA-Autoscaler/1-LLaMAcpp-KEDA-ScaledObject.yaml" ] && \
-    kubectl delete -f "$HOME/15-KEDA-Autoscaler/1-LLaMAcpp-KEDA-ScaledObject.yaml" --ignore-not-found 2>/dev/null || true
-  helm uninstall keda -n keda 2>/dev/null || true
-  kubectl delete ns keda --ignore-not-found 2>/dev/null || true
-  echo "=== [15 Uninstallation Completed Successfully] ==="
-}
-
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

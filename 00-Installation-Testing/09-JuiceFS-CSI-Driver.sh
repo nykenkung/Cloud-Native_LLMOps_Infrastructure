@@ -3,7 +3,8 @@
 #  [9] JuiceFS CSI Driver
 #  Distributed POSIX Storage Driver & Cloudflare R2 StorageClass
 #
-#  Usage: ./09-JuiceFS-CSI-Driver.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./09-JuiceFS-CSI-Driver.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -e
 
@@ -18,13 +19,23 @@ fi
 fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
-  local DIR="$HOME/09-JuiceFS-CSI-Driver"
-  [ ! -d "$DIR" ] && DIR="$HOME/9-JuiceFS-CSI-Driver"
+  local already_installed=0
+  if helm status juicefs-csi-driver -n kube-system >/dev/null 2>&1; then
+    already_installed=1
+  fi
 
+  kubectl apply -f "$HOME/09-JuiceFS-CSI-Driver"
   sudo mount --make-shared / 2>/dev/null || true
-  helm upgrade --install juicefs-csi-driver juicefs/juicefs-csi-driver -n kube-system || true
-  kubectl apply -f "$DIR" || true
-  echo "=== [9 Installation Finished Successfully] ==="
+  helm upgrade --install juicefs-csi-driver juicefs/juicefs-csi-driver -n kube-system
+
+  if [ "$already_installed" -eq 1 ]; then
+    kubectl rollout restart sts -n kube-system -l app.kubernetes.io/name=juicefs-csi-driver 2>/dev/null || true
+    kubectl rollout restart ds -n kube-system -l app.kubernetes.io/name=juicefs-csi-driver 2>/dev/null || true
+    kubectl rollout restart deploy -n kube-system -l app.kubernetes.io/name=juicefs-csi-driver 2>/dev/null || true
+    echo "=== [9 Re-apply & Rollout Restart Completed Successfully] ==="
+  else
+    echo "=== [9 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
@@ -42,30 +53,18 @@ do_test() {
   echo "=== [9 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  do_install
-  kubectl rollout restart sts -n kube-system -l app.kubernetes.io/name=juicefs-csi-driver 2>/dev/null || true
-  kubectl rollout restart ds -n kube-system -l app.kubernetes.io/name=juicefs-csi-driver 2>/dev/null || true
-  kubectl rollout restart deploy -n kube-system -l app.kubernetes.io/name=juicefs-csi-driver 2>/dev/null || true
-  echo "=== [9 Restart/Rollover Completed Successfully] ==="
+do_delete() {
+  helm uninstall juicefs-csi-driver -n kube-system --ignore-not-found
+  kubectl delete -f "$HOME/09-JuiceFS-CSI-Driver" --ignore-not-found
+  echo "=== [9 Deletion Completed Successfully] ==="
 }
 
-do_uninstall() {
-  local DIR="$HOME/09-JuiceFS-CSI-Driver"
-  [ ! -d "$DIR" ] && DIR="$HOME/9-JuiceFS-CSI-Driver"
-
-  [ -d "$DIR" ] && kubectl delete -f "$DIR" --ignore-not-found 2>/dev/null || true
-  helm uninstall juicefs-csi-driver -n kube-system 2>/dev/null || true
-  echo "=== [9 Uninstallation Completed Successfully] ==="
-}
-
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

@@ -3,6 +3,8 @@ kind: ServiceMonitor
 metadata:
   name: llamacpp-rocm-monitor
   namespace: llamacpp-rocm
+  labels:
+    release: lgtm-prometheus
 spec:
   selector:
     matchLabels:
@@ -13,5 +15,11 @@ spec:
   endpoints:
   - port: http
     path: /metrics
-    interval: 30s
+    params:
+      model:
+        - default
+    interval: 15s
     scrapeTimeout: 10s
+    bearerTokenSecret:
+      name: llamacpp-api-key
+      key: api-key

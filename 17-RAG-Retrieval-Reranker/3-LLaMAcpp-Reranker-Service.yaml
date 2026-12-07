@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: llamacpp-reranker-svc
+  namespace: llamacpp-rocm
+  labels:
+    app: llamacpp-reranker
+spec:
+  type: ClusterIP
+  selector:
+    app: llamacpp-reranker
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8081
+      targetPort: http

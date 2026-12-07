@@ -3,7 +3,8 @@
 #  [2] AMD ROCm & DXG Hardware Virtualization
 #  Radeon 8060S /dev/dxg, librocdxg.so & Diagnostic Pod
 #
-#  Usage: ./02-AMD-ROCm-DXG.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./02-AMD-ROCm-DXG.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -e
 
@@ -19,7 +20,11 @@ fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
   local DIR="$HOME/02-AMD-ROCm-DXG"
-  [ ! -d "$DIR" ] && DIR="$HOME/2-AMD-ROCm-DXG"
+  local already_installed=0
+
+  if command -v kubectl >/dev/null 2>&1 && kubectl get deploy -n amd-rocdxg --no-headers 2>/dev/null | grep -q .; then
+    already_installed=1
+  fi
 
   if [ ! -e "/dev/dxg" ]; then
     echo "[WARNING] /dev/dxg not detected! Ensure WSL2 DXG virtualization is enabled."
@@ -32,8 +37,10 @@ do_install() {
     sudo apt-get update -y && sudo apt-get install -y rocm-core hsa-rocr rocminfo
   fi
   if ls "$DIR/"*rocdxg*.deb 1>/dev/null 2>&1; then
-    echo "Installing librocdxg package from $DIR..."
-    sudo dpkg -i "$DIR/"*rocdxg*.deb || sudo apt-get install -f -y
+    if [ ! -e "/opt/rocm/lib/librocdxg.so" ] && [ ! -e "/usr/lib/librocdxg.so" ]; then
+      echo "Installing librocdxg package from $DIR..."
+      sudo dpkg -i "$DIR/"*rocdxg*.deb || sudo apt-get install -f -y
+    fi
   elif [ ! -e "/opt/rocm/lib/librocdxg.so" ] && [ ! -e "/usr/lib/librocdxg.so" ]; then
     echo "Downloading and installing librocdxg v1.2.2..."
     local tmp_deb="/tmp/rocdxg-roct_1.2.2_amd64.deb"
@@ -45,9 +52,16 @@ do_install() {
   if [ -e "/usr/lib/librocdxg.so" ] && [ ! -e "/opt/rocm/lib/librocdxg.so" ]; then
     sudo ln -sf /usr/lib/librocdxg.so /opt/rocm/lib/librocdxg.so
   fi
+
   if command -v kubectl >/dev/null 2>&1; then
-    echo "Deploying AMD ROCm Diagnostic Pod..."
-    kubectl apply -f "$DIR" || true
+    echo "Applying AMD ROCm Diagnostic Pod manifests..."
+    [ -d "$DIR" ] && kubectl apply -f "$DIR"
+    if [ "$already_installed" -eq 1 ]; then
+      echo "Rolling out AMD ROCm Diagnostic Pod deployments..."
+      kubectl rollout restart deploy -n amd-rocdxg 2>/dev/null || true
+      echo "=== [2 Re-apply & Rollout Restart Completed Successfully] ==="
+      return 0
+    fi
   fi
   echo "=== [2 Installation Finished Successfully] ==="
 }
@@ -78,37 +92,18 @@ do_test() {
   echo "=== [2 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  local DIR="$HOME/02-AMD-ROCm-DXG"
-  [ ! -d "$DIR" ] && DIR="$HOME/2-AMD-ROCm-DXG"
-
-  if command -v kubectl >/dev/null 2>&1; then
-    echo "Re-applying AMD ROCm Diagnostic Pod manifests..."
-    [ -d "$DIR" ] && kubectl apply -f "$DIR" || true
-    kubectl rollout restart deploy -n amd-rocdxg 2>/dev/null || true
-  fi
-  echo "=== [2 Restart/Rollover Completed Successfully] ==="
+do_delete() {
+  kubectl delete ns amd-rocdxg --ignore-not-found
+  kubectl delete -f "$HOME/02-AMD-ROCm-DXG" --ignore-not-found
+  echo "=== [2 Deletion Completed Successfully] ==="
 }
 
-do_uninstall() {
-  local DIR="$HOME/02-AMD-ROCm-DXG"
-  [ ! -d "$DIR" ] && DIR="$HOME/2-AMD-ROCm-DXG"
-
-  if command -v kubectl >/dev/null 2>&1; then
-    [ -d "$DIR" ] && kubectl delete -f "$DIR" --ignore-not-found 2>/dev/null || true
-    kubectl delete ns amd-rocdxg --ignore-not-found 2>/dev/null || true
-  fi
-  echo -e "[NOTE] Host ROCm packages & /dev/dxg preserved for system stability."
-  echo "=== [2 Uninstallation Completed Successfully] ==="
-}
-
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

@@ -3,7 +3,8 @@
 #  [4] Helm 3 Package Manager
 #  Helm CLI & Official Community Chart Repositories
 #
-#  Usage: ./04-Helm.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./04-Helm.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Refresh if already installed)
 # ================================================================================
 set -e
 
@@ -18,21 +19,25 @@ fi
 fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
-  if ! command -v helm >/dev/null 2>&1; then
+  local already_installed=0
+  if command -v helm >/dev/null 2>&1; then
+    already_installed=1
+    echo "Helm 3 is already installed. Re-initializing and updating repositories..."
+  else
     echo "Installing Helm 3..."
     curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-  else
-    echo "Helm 3 is already installed."
-  fi
-  local DIR="$HOME/04-Helm"
-  [ ! -d "$DIR" ] && DIR="$HOME/4-Helm"
-
-  if [ -f "$DIR/init-helm-repos.sh" ]; then
     echo "Initializing official Helm chart repositories..."
-    chmod +x "$DIR/init-helm-repos.sh"
-    bash "$DIR/init-helm-repos.sh"
   fi
-  echo "=== [4 Installation Finished Successfully] ==="
+
+  bash "$HOME/04-Helm/init-helm-repos.sh"
+
+  if [ "$already_installed" -eq 1 ]; then
+    echo "Updating Helm repositories..."
+    helm repo update
+    echo "=== [4 Re-apply & Refresh Completed Successfully] ==="
+  else
+    echo "=== [4 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
@@ -50,35 +55,19 @@ do_test() {
   echo "=== [4 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  local DIR="$HOME/04-Helm"
-  [ ! -d "$DIR" ] && DIR="$HOME/4-Helm"
-
-  if [ -f "$DIR/init-helm-repos.sh" ]; then
-    echo "Re-initializing Helm repositories..."
-    bash "$DIR/init-helm-repos.sh"
-  fi
-  if command -v helm >/dev/null 2>&1; then
-    echo "Updating Helm repositories..."
-    helm repo update || true
-  fi
-  echo "=== [4 Restart/Refresh Completed Successfully] ==="
-}
-
-do_uninstall() {
+do_delete() {
   echo "Removing Helm 3 binary and cache..."
   sudo rm -f /usr/local/bin/helm
   rm -rf "$HOME/.config/helm" "$HOME/.cache/helm"
-  echo "=== [4 Uninstallation Completed Successfully] ==="
+  echo "=== [4 Deletion Completed Successfully] ==="
 }
 
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

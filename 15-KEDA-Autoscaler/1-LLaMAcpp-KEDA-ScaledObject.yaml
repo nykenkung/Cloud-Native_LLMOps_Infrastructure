@@ -28,6 +28,6 @@ spec:
     metadata:
       serverAddress: http://lgtm-prometheus-kube-prome-prometheus.grafana.svc.cluster.local:9090
       metricName: llamacpp_requests_processing
-      query: sum(llamacpp_requests_processing{namespace="llamacpp-rocm"})
+      query: sum(llamacpp:requests_processing{namespace="llamacpp-rocm"})
       threshold: "1"
       activationThreshold: "0"

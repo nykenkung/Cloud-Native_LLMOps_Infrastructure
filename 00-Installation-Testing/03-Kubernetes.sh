@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # ================================================================================
 #  [3] Kubernetes (K3s) Cluster
-#  Lightweight K3s, kubeconfig & ~/.bashrc Integration
+#  Lightweight K3s, kubeconfig
 #
-#  Usage: ./03-Kubernetes.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./03-Kubernetes.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -euo pipefail
 
@@ -18,28 +19,12 @@ fi
 fail_exit() { echo -e "$1" >&2; exit 1; }
 warn_msg()  { echo -e "$1"; }
 
-resolve_config_dir() {
-  if [ -d "$HOME/03-Kubernetes" ]; then
-    echo "$HOME/03-Kubernetes"
-  elif [ -d "$HOME/3-Kubernetes" ]; then
-    echo "$HOME/3-Kubernetes"
-  else
-    echo "$HOME/03-Kubernetes"
-  fi
-}
-
 install_k3s_config() {
-  local dir
-  dir="$(resolve_config_dir)"
-  if [ -f "$dir/config.yaml" ]; then
-    echo "Installing /etc/rancher/k3s/config.yaml from $dir/config.yaml..."
-    sudo mkdir -p /etc/rancher/k3s
-    # Strip Windows CRLF line endings if copied from Windows via Copy-SSH.bat
-    sed 's/\r$//' "$dir/config.yaml" | sudo tee /etc/rancher/k3s/config.yaml >/dev/null
-    sudo chmod 644 /etc/rancher/k3s/config.yaml
-  else
-    warn_msg "[WARN] $dir/config.yaml not found. K3s will use default configuration."
-  fi
+  echo "Installing /etc/rancher/k3s/config.yaml from $HOME/03-Kubernetes/config.yaml..."
+  sudo mkdir -p /etc/rancher/k3s
+  # Strip Windows CRLF line endings if copied from Windows via Copy-SSH.bat
+  sed 's/\r$//' "$HOME/03-Kubernetes/config.yaml" | sudo tee /etc/rancher/k3s/config.yaml >/dev/null
+  sudo chmod 644 /etc/rancher/k3s/config.yaml
 }
 
 sync_kubeconfig() {
@@ -65,29 +50,7 @@ wait_for_k3s_api() {
   fail_exit "[FAIL] Timed out waiting for K3s API server (/readyz) after 60s."
 }
 
-do_install() {
-  # Prerequisite checks for a fresh host
-  command -v sudo >/dev/null 2>&1    || fail_exit "[FAIL] sudo is not installed."
-  command -v curl >/dev/null 2>&1    || fail_exit "[FAIL] curl is not installed. Please install curl first."
-  command -v python3 >/dev/null 2>&1 || fail_exit "[FAIL] python3 is not installed. Please install python3 first."
-
-  install_k3s_config
-
-  if ! command -v k3s >/dev/null 2>&1; then
-    echo "Installing K3s (without Traefik)..."
-    curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable traefik" sh -
-  else
-    echo "K3s is already installed."
-  fi
-
-  sync_kubeconfig
-
-  if [ ! -f "$HOME/.bashrc" ] || ! grep -q "KUBECONFIG" "$HOME/.bashrc"; then
-    echo 'export KUBECONFIG=$HOME/.kube/config' >> "$HOME/.bashrc"
-  fi
-
-  wait_for_k3s_api
-
+export_oidc_metadata() {
   echo "Exporting K3s OIDC metadata (openid-configuration & jwks.json)..."
   mkdir -p "$HOME/K8s-OIDC-Provider/.well-known"
   local oidc_base="https://nykenkung.github.io/Cloud-Native_LLMOps_Infrastructure/K8s-OIDC-Provider"
@@ -113,9 +76,39 @@ d = json.load(sys.stdin)
 assert 'keys' in d and len(d['keys']) > 0, 'JWKS missing keys'
 print(json.dumps(d, indent=2))
 " > "$HOME/K8s-OIDC-Provider/jwks.json"
+}
 
-  warn_msg "[NOTE] Please push ~/K8s-OIDC-Provider/ to GitHub Pages before running [5] External Secrets Operator, [6] Tailscale Operator, [7] Cloudflare Tunnel, [9] JuiceFS CSI Driver, [11] Qdrant Vector DB, [12] Argo CD GitOps, [13] Falco Security, [14] Grafana / Prometheus, [16] llama.cpp ROCm, [17] LiteLLM Gateway, [18] Open-WebUI."
-  echo "=== [3 Installation Finished Successfully] ==="
+do_install() {
+  # Prerequisite checks for a fresh host
+  command -v sudo >/dev/null 2>&1    || fail_exit "[FAIL] sudo is not installed."
+  command -v curl >/dev/null 2>&1    || fail_exit "[FAIL] curl is not installed. Please install curl first."
+  command -v python3 >/dev/null 2>&1 || fail_exit "[FAIL] python3 is not installed. Please install python3 first."
+
+  local already_installed=0
+  if command -v k3s >/dev/null 2>&1; then
+    already_installed=1
+  fi
+
+  install_k3s_config
+
+  if [ "$already_installed" -eq 0 ]; then
+    echo "Installing K3s (without Traefik)..."
+    curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable traefik" sh -
+  else
+    echo "K3s is already installed. Restarting K3s service to apply config..."
+    sudo systemctl restart k3s 2>/dev/null || sudo service k3s restart 2>/dev/null || fail_exit "[FAIL] Failed to restart K3s service."
+  fi
+
+  sync_kubeconfig
+  wait_for_k3s_api
+  export_oidc_metadata
+
+  if [ "$already_installed" -eq 1 ]; then
+    echo "=== [3 Re-apply & Restart Completed Successfully] ==="
+  else
+    warn_msg "[NOTE] Please push ~/K8s-OIDC-Provider/ to GitHub Pages before running [5] External Secrets Operator, [6] Tailscale Operator, [7] Cloudflare Tunnel, [9] JuiceFS CSI Driver, [11] Valkey Cache, [12] Argo CD GitOps, [13] Falco Security, [14] Grafana / Prometheus, [16] llama.cpp ROCm, [17] LiteLLM Gateway, [18] Open-WebUI."
+    echo "=== [3 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
@@ -162,23 +155,10 @@ do_test() {
   else
     fail_exit "[FAIL] OIDC metadata files missing or empty in ~/K8s-OIDC-Provider/"
   fi
-
   echo "=== [3 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  install_k3s_config
-
-  echo "Restarting K3s service..."
-  sudo systemctl restart k3s 2>/dev/null || sudo service k3s restart 2>/dev/null || fail_exit "[FAIL] Failed to restart K3s service."
-
-  sync_kubeconfig
-  wait_for_k3s_api
-
-  echo "=== [3 Restart Completed Successfully] ==="
-}
-
-do_uninstall() {
+do_delete() {
   echo "Uninstalling K3s cluster..."
   if [ -x "/usr/local/bin/k3s-uninstall.sh" ]; then
     sudo /usr/local/bin/k3s-uninstall.sh
@@ -187,16 +167,15 @@ do_uninstall() {
   fi
   rm -f "$HOME/.kube/config"
   sudo rm -f /etc/rancher/k3s/config.yaml
-  echo "=== [3 Uninstallation Completed Successfully] ==="
+  echo "=== [3 Deletion Completed Successfully] ==="
 }
 
 case "${1:-}" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

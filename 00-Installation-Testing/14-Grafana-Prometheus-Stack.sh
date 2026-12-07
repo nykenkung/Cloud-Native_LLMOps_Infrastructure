@@ -3,7 +3,8 @@
 #  [14] Grafana & Prometheus LGTM Stack
 #  Observability Stack, ServiceMonitors, Dashboards & Ingress
 #
-#  Usage: ./14-Grafana-Prometheus-Stack.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./14-Grafana-Prometheus-Stack.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -e
 
@@ -18,15 +19,33 @@ fi
 fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
-  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/1-Grafana-Namespace.yaml" || true
-  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/My-Grafana-ExternalSecret.yaml" || true
+  local already_installed=0
+  if helm status lgtm-prometheus -n grafana >/dev/null 2>&1; then
+    already_installed=1
+  fi
+
+  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/1-Grafana-Namespace.yaml"
+  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/My-Grafana-ExternalSecret.yaml"
   helm upgrade --install lgtm-prometheus prometheus-community/kube-prometheus-stack \
     -n grafana --create-namespace \
     --set grafana.enabled=true \
-    -f "$HOME/14-Grafana-Prometheus-Stack/My-Grafana-Config.yaml" || true
-  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/2-Grafana-Ingress.yaml" || true
-  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/3-Grafana-LLaMAcpp-ROCm.yaml" || true
-  echo "=== [14 Installation Finished Successfully] ==="
+    -f "$HOME/14-Grafana-Prometheus-Stack/My-Grafana-Config.yaml"
+  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/2-Grafana-Ingress.yaml"
+  kubectl apply -f "$HOME/14-Grafana-Prometheus-Stack/3-Grafana-LLaMAcpp-ROCm.yaml"
+
+  if [ "$already_installed" -eq 1 ]; then
+    kubectl get externalsecret -n grafana --no-headers 2>/dev/null | awk '{print $1}' | while read -r name; do
+      if [ -n "$name" ]; then
+        kubectl annotate externalsecret "$name" -n grafana force-sync="$(date +%s)" --overwrite >/dev/null
+      fi
+    done
+    kubectl rollout restart deploy -n grafana 2>/dev/null || true
+    kubectl rollout restart sts -n grafana 2>/dev/null || true
+    kubectl rollout restart ds -n grafana 2>/dev/null || true
+    echo "=== [14 Re-apply & Rollout Restart Completed Successfully] ==="
+  else
+    echo "=== [14 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
@@ -39,31 +58,19 @@ do_test() {
   echo "=== [14 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  do_install
-  kubectl get externalsecret -n grafana --no-headers 2>/dev/null | awk '{print $1}' | while read -r name; do
-    [ -n "$name" ] && kubectl annotate externalsecret "$name" -n grafana force-sync="$(date +%s)" --overwrite >/dev/null 2>&1 || true
-  done
-  kubectl rollout restart deploy -n grafana 2>/dev/null || true
-  kubectl rollout restart sts -n grafana 2>/dev/null || true
-  kubectl rollout restart ds -n grafana 2>/dev/null || true
-  echo "=== [14 Restart/Rollover Completed Successfully] ==="
+do_delete() {
+  kubectl delete ns grafana --ignore-not-found
+  kubectl delete -f "$HOME/14-Grafana-Prometheus-Stack" --ignore-not-found
+  helm uninstall lgtm-prometheus -n grafana --ignore-not-found
+  echo "=== [14 Deletion Completed Successfully] ==="
 }
 
-do_uninstall() {
-  [ -d "$HOME/14-Grafana-Prometheus-Stack" ] && kubectl delete -f "$HOME/14-Grafana-Prometheus-Stack" --ignore-not-found 2>/dev/null || true
-  helm uninstall lgtm-prometheus -n grafana 2>/dev/null || true
-  kubectl delete ns grafana --ignore-not-found 2>/dev/null || true
-  echo "=== [14 Uninstallation Completed Successfully] ==="
-}
-
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

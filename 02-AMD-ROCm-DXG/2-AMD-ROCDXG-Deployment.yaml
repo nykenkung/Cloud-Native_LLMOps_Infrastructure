@@ -31,8 +31,6 @@ spec:
           name: wsl
         - mountPath: /usr/lib/librocdxg.so
           name: rocdxg
-        - mountPath: /opt/llamacpp-rocm
-          name: llamacpp-rocm
         - mountPath: /mnt/HuggingFace-Models
           name: huggingface-models
         securityContext:
@@ -50,8 +48,6 @@ spec:
           type: File
         name: rocdxg
       - hostPath:
-          path: /home/kenkung/llamacpp-rocm
-        name: llamacpp-rocm
-      - hostPath:
-          path: /home/kenkung/HuggingFace-Models
+          path: /opt/HuggingFace-Models
+          type: DirectoryOrCreate
         name: huggingface-models

@@ -3,7 +3,8 @@
 #  [8] Ingress-Nginx Controller
 #  Edge Ingress Controller & Local sslip.io HostNetwork Direct Routing
 #
-#  Usage: ./08-Ingress-Nginx.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./08-Ingress-Nginx.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -e
 
@@ -18,18 +19,24 @@ fi
 fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
-  local DIR="$HOME/08-Ingress-Nginx"
-  [ ! -d "$DIR" ] && DIR="$HOME/8-Ingress-Nginx"
+  local already_installed=0
+  if helm status ingress-nginx -n ingress-nginx >/dev/null 2>&1; then
+    already_installed=1
+  fi
 
-  for ns in argocd falco grafana litellm open-webui qdrant; do
-    kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f - || true
-  done
-  kubectl apply -f "$DIR/1-Ingress-Nginx-Namespace.yaml" || true
+  kubectl apply -f "$HOME/08-Ingress-Nginx"
   helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
     -n ingress-nginx --create-namespace \
     --set controller.service.type=ClusterIP \
-    --set controller.hostNetwork=true || true
-  echo "=== [8 Installation Finished Successfully] ==="
+    --set controller.hostNetwork=true
+
+  if [ "$already_installed" -eq 1 ]; then
+    kubectl rollout restart deploy -n ingress-nginx 2>/dev/null || true
+    kubectl rollout restart ds -n ingress-nginx 2>/dev/null || true
+    echo "=== [8 Re-apply & Rollout Restart Completed Successfully] ==="
+  else
+    echo "=== [8 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
@@ -48,26 +55,18 @@ do_test() {
   echo "=== [8 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  do_install
-  kubectl rollout restart deploy -n ingress-nginx 2>/dev/null || true
-  kubectl rollout restart ds -n ingress-nginx 2>/dev/null || true
-  echo "=== [8 Restart/Rollover Completed Successfully] ==="
+do_delete() {
+  kubectl delete ns ingress-nginx --ignore-not-found
+  helm uninstall ingress-nginx -n ingress-nginx --ignore-not-found
+  echo "=== [8 Deletion Completed Successfully] ==="
 }
 
-do_uninstall() {
-  helm uninstall ingress-nginx -n ingress-nginx 2>/dev/null || true
-  kubectl delete ns ingress-nginx --ignore-not-found 2>/dev/null || true
-  echo "=== [8 Uninstallation Completed Successfully] ==="
-}
-
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

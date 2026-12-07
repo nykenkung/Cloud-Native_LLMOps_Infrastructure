@@ -1,0 +1,66 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: open-webui-np
+  namespace: open-webui
+spec:
+  podSelector:
+    matchLabels:
+      app: open-webui
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: litellm
+      ports:
+        - protocol: TCP
+          port: 4000
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: llamacpp-rocm
+      ports:
+        - protocol: TCP
+          port: 8081
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: searxng
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: crispasr
+      ports:
+        - protocol: TCP
+          port: 8000
+    - to:
+      - podSelector:
+          matchLabels:
+            cnpg.io/cluster: open-webui-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80

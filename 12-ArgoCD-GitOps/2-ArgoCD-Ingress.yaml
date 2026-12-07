@@ -5,20 +5,11 @@ metadata:
   namespace: argocd
   annotations:
     nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    nginx.ingress.kubernetes.io/server-alias: "argocd.192.168.1.3.sslip.io"
 spec:
   ingressClassName: nginx
   rules:
   - host: argocd.kung.nyc
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: argocd-server
-            port:
-              number: 443
-  - host: argocd.192.168.1.3.sslip.io
     http:
       paths:
       - path: /

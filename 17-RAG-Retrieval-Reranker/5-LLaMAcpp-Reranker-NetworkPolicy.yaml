@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: llamacpp-reranker-np
+  namespace: llamacpp-rocm
+spec:
+  podSelector:
+    matchLabels:
+      app: llamacpp-reranker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: open-webui
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: grafana
+      - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8081

@@ -1,0 +1,1024 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-crispasr-kokoro-onnx-rules
+  namespace: crispasr
+data:
+  My-CrispASR-Kokoro-ONNX-Rules.py: |
+    import html
+    import re
+    from typing import Any, Callable, NamedTuple, Optional
+
+    # =============================================================================
+    # 0. MASTER SWITCH & CATEGORY TOGGLES (True = ON, False = OFF)
+    # =============================================================================
+    RULES_ENABLED = True  # Master switch: False bypasses all rules (raw model default)
+
+    RULE_FLAGS: dict[str, bool] = {
+        # [Category 1] Strip Markdown/HTML syntax, code blocks, emojis, pipes, honorific dots
+        "clean_markdown": True,
+        # [Category 2] Restore flattened Open-WebUI "Label:" headers and sentence-cased list items
+        "restore_flattened_structure": True,
+        # [Category 3] Convert non-URL, non-fraction slashes ("Plot/Lots") into clause pauses
+        "non_url_slashes": True,
+        # [Category 4] Structural segmentation (lines/sentences/brackets/clauses), pauses & chunk wrapping
+        "segmentation_and_pauses": True,
+        # [Category 5] Auto-detect language & per-segment voice routing (EN/ZH/JA/HI mixed-script runs)
+        "auto_detect_lang_routing": True,
+        # [Category 6] Keep single ASCII letters & initialisms (AI, CNN, B出口) in host ZH/JA voice
+        "keep_initialisms_in_host_voice": True,
+        # [Category 7] English email, full URL, and bare domain speech expansion
+        "en_url_email_domain": True,
+        # [Category 8] English 5+ digit numbers, USD currency ($1.5), and time (8:30 AM / 14:05)
+        "en_numbers_currency_time": True,
+        # [Category 9] English initialism / alphanumeric spelling & exact A-Z IPA injection
+        "en_spell_abbreviations": True,
+        # [Category 10] Chinese (cmn) normalizations (5+ digits, $->元, &->和, %->percent, embedded A-Z IPA)
+        "zh_normalizations": True,
+        # [Category 11] Japanese (ja) normalizations (5+ digits, $->ドル, %->パーセント, A-Z -> Katakana)
+        "ja_normalizations": True,
+    }
+
+    # Tunable parameters for Category 4 & Category 5
+    MAX_CHUNK_CHARS = 160
+    PAUSE_LINE = 0.30
+    PAUSE_SENTENCE = 0.26
+    PAUSE_BRACKET = 0.18
+    PAUSE_CLAUSE = 0.12
+    PAUSE_LANG_SWITCH = 0.0
+
+    LANG_DEFAULT_VOICE = {
+        "en": "af_heart",
+        "en-us": "af_heart",
+        "en-gb": "bf_emma",
+        "es": "ef_dora",
+        "fr": "ff_siwis",
+        "fr-fr": "ff_siwis",
+        "hi": "hf_alpha",
+        "it": "if_sara",
+        "ja": "jf_alpha",
+        "pt": "pf_dora",
+        "pt-br": "pf_dora",
+        "zh": "zf_xiaoxiao",
+        "cmn": "zf_xiaoxiao",
+    }
+
+    def is_rule_on(category: str) -> bool:
+        return bool(RULES_ENABLED and RULE_FLAGS.get(category, False))
+
+    def get_rules_status() -> dict[str, Any]:
+        return {
+            "master_enabled": RULES_ENABLED,
+            "categories": dict(RULE_FLAGS),
+            "max_chunk_chars": MAX_CHUNK_CHARS,
+        }
+
+    class SpeechSegment(NamedTuple):
+        text: str
+        lang: str
+        pause_after: float
+        new_line: bool = False
+
+    # =============================================================================
+    # SHARED REGEXES & SENTINELS
+    # =============================================================================
+    SPELL_OPEN = "⟪SPELL:"
+    SPELL_CLOSE = "⟫"
+    RE_SPELL_SENTINEL = re.compile(r"⟪SPELL:([^⟫]+)⟫")
+    RE_LEADING_PUNCT = re.compile(r"^([,;:!?.]+)\s*")
+    RE_WHITESPACE = re.compile(r"[ \t]+")
+    RE_NEWLINES = re.compile(r"\s*\n\s*")
+    RE_KANA = re.compile(r"[\u3040-\u309F\u30A0-\u30FF]")
+    RE_CJK = re.compile(r"[\u4E00-\u9FFF\u3400-\u4DBF]")
+    RE_CJK_OR_KANA = re.compile(r"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]")
+    RE_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+    RE_SPEAKABLE = re.compile(r"[A-Za-z0-9\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\u0900-\u097F]")
+
+    # =============================================================================
+    # CATEGORY 1: MARKDOWN & HTML CLEANUP
+    # =============================================================================
+    RE_CODE_BLOCK = re.compile(r"```[\s\S]*?```")
+    RE_MD_LINK_OR_IMAGE = re.compile(r"!?\[([^\]]*)\]\(([^\)\s]+)\)")
+    RE_INLINE_CODE = re.compile(r"`([^`]*)`")
+    RE_HTML_TAG = re.compile(r"<[^>]+>")
+    RE_MD_HR = re.compile(r"(?:^|\s)[-_=*]{3,}(?=\s|$)")
+    RE_MD_LINE_PREFIX = re.compile(r"(?m)^\s*(?:#{1,6}\s+|>\s*|[-*+•▪◦–—]\s+)+")
+    RE_INLINE_BULLET = re.compile(r"\s*[•▪◦]\s+")
+    RE_BOLD_LABEL = re.compile(r"(?<=[^\s.!?。！？:;：；])\s+(?=\*\*[^*\n]{1,40}:\*\*)")
+    RE_MD_WRAP = re.compile(r"[*~]+|(?<!\w)_+|_+(?!\w)")
+    RE_BULLET_DASH_BEFORE_NUM = re.compile(r"(?:^|(?<=\s))[-–—]\s+(?=\d+[.)](?:\s|$))")
+    RE_TABLE_PIPE = re.compile(r"\s*\|\s*")
+    RE_EMOJI = re.compile(
+        r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0000FE0F\U0000200D]+"
+    )
+    RE_TITLE_DOT = re.compile(r"(?<![A-Za-z])(Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr)\.(?=\s)", re.IGNORECASE)
+
+    def _apply_clean_markdown(text: str) -> str:
+        text = html.unescape(text)
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = RE_CODE_BLOCK.sub("\n", text)
+
+        def _md_link_repl(m: re.Match[str]) -> str:
+            label, url = m.group(1).strip(), m.group(2).strip()
+            if not label or label == url:
+                return url
+            return f"{label}, {url}"
+
+        text = RE_MD_LINK_OR_IMAGE.sub(_md_link_repl, text)
+        text = RE_INLINE_CODE.sub(r"\1", text)
+        text = RE_HTML_TAG.sub(" ", text)
+        text = RE_MD_HR.sub("\n", text)
+        text = RE_MD_LINE_PREFIX.sub("", text)
+        text = RE_INLINE_BULLET.sub("\n", text)
+        text = RE_BOLD_LABEL.sub("\n", text)
+        text = RE_MD_WRAP.sub("", text)
+        text = RE_BULLET_DASH_BEFORE_NUM.sub("\n", text)
+        text = RE_TABLE_PIPE.sub(", ", text)
+        text = RE_EMOJI.sub(" ", text)
+        text = RE_TITLE_DOT.sub(r"\1", text)
+        text = RE_WHITESPACE.sub(" ", text)
+        text = RE_NEWLINES.sub("\n", text).strip()
+        return text
+
+    # =============================================================================
+    # CATEGORY 2: RESTORE FLATTENED OPEN-WEBUI STRUCTURE (LABELS & LISTS)
+    # =============================================================================
+    RE_LABEL_COLON_WORD = re.compile(r"^[A-Z][A-Za-z\-']{1,24}:$")
+    RE_LABEL_NUM_COLON = re.compile(r"^\d+:$")
+    RE_TITLE_WORD = re.compile(r"^[A-Z][A-Za-z\-']*$")
+    RE_LOWER_WORD = re.compile(r"^[a-z][a-z\-']*$")
+    RE_NUM_PREFIX = re.compile(r"^\d+[.)]$")
+    RE_ENDS_PHRASE = re.compile(r"[)\]}.!?;）］】。！？；]$")
+    RE_LINE_LABEL_PREFIX = re.compile(r"^([A-Z][^\n:]{1,40}:)\s+(.+)$")
+    RE_LIST_ITEM_BOUNDARY = re.compile(r"(?<![A-Za-z\-])([a-z]{2,}(?:-[a-z]+)*)(\s+)([A-Z][a-z]{1,})")
+    RE_HAS_SENTENCE_OR_LIST_PUNCT = re.compile(r"[.,!?;。！？，、；]|https?://|@")
+
+    LABEL_CONNECTORS = {
+        "a", "an", "the", "of", "for", "to", "in", "on", "at", "with", "by", "and", "or", "as",
+    }
+    LABEL_NUMBERED_HEADS = {
+        "Step", "Part", "Phase", "Stage", "Option", "Lesson", "Chapter", "Section", "Module",
+        "Day", "Week", "Month", "Item", "Example", "Tip", "Rule", "Point", "Level", "Tier",
+        "Task", "Activity", "Project",
+    }
+    LABEL_PREFIX_MODIFIERS = {
+        "Art", "Color", "Colour", "Skill", "Difficulty", "Prep", "Cook", "Total", "Estimated",
+        "Approx", "Approximate", "Audio", "Video", "Image", "File", "Key", "Main", "Core",
+        "Primary", "Secondary", "Next", "First", "Final", "Pro", "Quick", "Bonus", "Fun",
+        "Extra", "Target", "Recommended", "Suggested", "Required", "Optional", "Additional",
+        "Basic", "Advanced", "Learning", "Design", "Visual", "Surface", "Focal", "Contact",
+        "Account", "Order", "Project", "Product", "System", "User", "Time", "Cost", "Price",
+        "Age", "Class", "Course", "Action", "Safety", "Care", "Storage", "Serving", "Nutrition",
+        "Tech", "Best", "Ideal", "Good", "Great", "Common", "Expected", "Daily", "Weekly",
+        "Monthly", "Full", "Brief", "Short", "Long", "Materials", "Tools", "Supplies",
+        "Ingredients", "Equipment", "Tips", "Steps", "Why", "How", "What",
+    }
+    DEPENDENT_LABEL_SUFFIXES = {
+        "Needed", "Required", "Used", "Included", "Recommended", "Suggested", "Provided",
+        "Involved", "Covered", "For", "To", "With", "Works", "Need", "File", "Files",
+        "Level", "Levels", "Palette", "Audience", "Group", "Range", "Name", "Number", "Code",
+        "Takeaways", "Count", "Rate", "Score", "Size", "Length", "Duration", "Guide", "Info",
+        "Points", "Tricks", "Facts", "Hacks", "Form", "Mode", "Type", "Types",
+    }
+    LIST_SPLIT_IGNORE_PREV = {
+        "a", "an", "the", "and", "or", "but", "nor", "for", "of", "in", "on", "at", "to", "by",
+        "with", "from", "as", "into", "onto", "over", "under", "about", "after", "before",
+        "between", "through", "during", "without", "within", "near", "like", "is", "am", "are",
+        "was", "were", "be", "been", "being", "have", "has", "had", "do", "does", "did", "will",
+        "would", "shall", "should", "can", "could", "may", "might", "must", "my", "your", "his",
+        "her", "its", "our", "their", "this", "that", "these", "those", "some", "any", "every",
+        "each", "no", "not", "very", "also", "just", "only", "even", "still", "than", "then",
+        "when", "where", "while", "if", "because", "since", "until", "unless", "called", "named",
+        "using", "use", "visit", "see", "meet", "speak", "learn", "read", "write", "download",
+        "open", "click", "select", "choose", "love", "loves", "prefer", "prefers",
+    }
+    LIST_SPLIT_IGNORE_NEXT = {
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+        "January", "February", "March", "April", "May", "June", "July", "August",
+        "September", "October", "November", "December",
+        "English", "Chinese", "Mandarin", "Cantonese", "Japanese", "Korean", "Spanish",
+        "French", "German", "Italian", "Portuguese", "Hindi", "Arabic", "Russian",
+        "Mr", "Mrs", "Ms", "Dr", "Prof", "St", "Jr", "Sr",
+    }
+
+    def _find_label_start(tokens: list[str], seg_start: int, colon_idx: int, seg_has_colon: bool) -> int:
+        tok = tokens[colon_idx]
+        if RE_LABEL_NUM_COLON.match(tok):
+            if colon_idx > seg_start and tokens[colon_idx - 1] in LABEL_NUMBERED_HEADS:
+                return colon_idx - 1
+            return -1
+
+        if not RE_LABEL_COLON_WORD.match(tok):
+            return -1
+
+        if colon_idx == seg_start:
+            return seg_start
+
+        word = tok[:-1]
+
+        if not seg_has_colon and not RE_NUM_PREFIX.match(tokens[seg_start]):
+            span_len = colon_idx - seg_start + 1
+            if span_len == 2 and RE_TITLE_WORD.match(tokens[seg_start]):
+                return seg_start
+            if span_len == 3 and RE_TITLE_WORD.match(tokens[seg_start]):
+                mid = tokens[seg_start + 1]
+                if mid.lower() in LABEL_CONNECTORS or mid == "&" or tokens[seg_start] in LABEL_PREFIX_MODIFIERS:
+                    return seg_start
+
+        for j in range(colon_idx - 1, max(seg_start - 1, colon_idx - 4), -1):
+            t = tokens[j]
+            if RE_ENDS_PHRASE.search(t):
+                if j + 1 == colon_idx or RE_TITLE_WORD.match(tokens[j + 1]):
+                    return j + 1
+                break
+            if RE_LOWER_WORD.match(t) and t not in LABEL_CONNECTORS:
+                if j + 1 == colon_idx or RE_TITLE_WORD.match(tokens[j + 1]):
+                    return j + 1
+                break
+            if not (RE_TITLE_WORD.match(t) or t.lower() in LABEL_CONNECTORS or t == "&"):
+                break
+
+        start = colon_idx
+        if start - 1 >= seg_start:
+            prev = tokens[start - 1]
+            if not RE_NUM_PREFIX.match(prev) and not prev.endswith(":") and not RE_ENDS_PHRASE.search(prev):
+                if (word in DEPENDENT_LABEL_SUFFIXES and RE_TITLE_WORD.match(prev)) or prev in LABEL_PREFIX_MODIFIERS:
+                    start -= 1
+                elif (
+                    start - 2 >= seg_start
+                    and (prev.lower() in LABEL_CONNECTORS or prev == "&")
+                    and RE_TITLE_WORD.match(tokens[start - 2])
+                    and (word in DEPENDENT_LABEL_SUFFIXES or tokens[start - 2] in LABEL_PREFIX_MODIFIERS)
+                ):
+                    start -= 2
+
+        if start < colon_idx and start - 1 >= seg_start:
+            prev2 = tokens[start - 1]
+            if prev2 in LABEL_PREFIX_MODIFIERS and not RE_NUM_PREFIX.match(prev2):
+                start -= 1
+
+        return start
+
+    def _restore_flattened_labels(text: str) -> str:
+        out_lines: list[str] = []
+        for line in text.split("\n"):
+            tokens = line.split()
+            if len(tokens) < 2:
+                out_lines.append(line)
+                continue
+
+            seg_start = 0
+            seg_has_colon = False
+            split_indices: list[int] = []
+            for idx in range(len(tokens)):
+                if not tokens[idx].endswith(":"):
+                    continue
+                label_start = _find_label_start(tokens, seg_start, idx, seg_has_colon)
+                if label_start == -1:
+                    continue
+                if label_start > seg_start:
+                    split_indices.append(label_start)
+                    seg_start = label_start
+                seg_has_colon = True
+
+            if not split_indices:
+                out_lines.append(line)
+                continue
+
+            cursor = 0
+            for sp in split_indices:
+                out_lines.append(" ".join(tokens[cursor:sp]))
+                cursor = sp
+            out_lines.append(" ".join(tokens[cursor:]))
+        return "\n".join(out_lines)
+
+    def _restore_flattened_list_items(text: str) -> str:
+        out_lines: list[str] = []
+        for line in text.split("\n"):
+            prefix = ""
+            body = line
+            m_prefix = RE_LINE_LABEL_PREFIX.match(line)
+            if m_prefix:
+                prefix, body = m_prefix.group(1), m_prefix.group(2)
+
+            if not body or RE_HAS_SENTENCE_OR_LIST_PUNCT.search(body):
+                out_lines.append(line)
+                continue
+
+            split_positions: list[tuple[int, int]] = []
+            for m in RE_LIST_ITEM_BOUNDARY.finditer(body):
+                prev_word, next_word = m.group(1), m.group(3)
+                if prev_word in LIST_SPLIT_IGNORE_PREV or next_word in LIST_SPLIT_IGNORE_NEXT:
+                    continue
+                split_positions.append((m.start(2), m.end(2)))
+
+            should_split = len(split_positions) >= 2 or (
+                bool(prefix)
+                and len(split_positions) == 1
+                and body[0].isupper()
+                and bool(re.match(r"^[A-Z][a-z]+\s+[a-z]", body[split_positions[0][1]:]))
+            )
+            if not should_split:
+                out_lines.append(line)
+                continue
+
+            rebuilt: list[str] = []
+            cursor = 0
+            for ws_start, ws_end in split_positions:
+                rebuilt.append(body[cursor:ws_start])
+                rebuilt.append("\n")
+                cursor = ws_end
+            rebuilt.append(body[cursor:])
+            new_body = "".join(rebuilt)
+            out_lines.append(f"{prefix}\n{new_body}" if prefix else new_body)
+        return "\n".join(out_lines)
+
+    # =============================================================================
+    # CATEGORY 3: NON-URL SLASHES & CATEGORY 7: EMAIL / URL / BARE DOMAIN EXPANSION
+    # =============================================================================
+    COMMON_TLDS = (
+        r"com|org|net|edu|gov|mil|io|ai|co|dev|app|me|tv|uk|jp|cn|tw|hk|nyc|"
+        r"xyz|info|biz|gg|cc|sh|cloud|tech|site|online|us|ca|de|fr|au|in|kr"
+    )
+    RE_EMAIL = re.compile(
+        r"\b([A-Za-z0-9._%+\-]+)@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+)\b"
+    )
+    RE_BARE_URL = re.compile(
+        r"(?:https?://|www\.)[^\s<>\"'()（）\[\]【】]+",
+        re.IGNORECASE,
+    )
+    RE_BARE_DOMAIN = re.compile(
+        rf"(?<![@/\w])([A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*\.(?:{COMMON_TLDS})\b(?:/[^\s<>\"'()（）\[\]【】]*)?)",
+        re.IGNORECASE,
+    )
+    RE_PROTECTED_URL_OR_SLASH = re.compile(
+        rf"(?P<protected>(?:https?://|www\.)[^\s<>\"'()（）\[\]【】]+"
+        rf"|(?<![@/\w])[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*\.(?:{COMMON_TLDS})\b(?:/[^\s<>\"'()（）\[\]【】]*)?)"
+        r"|(?P<slash>[ \t]*/[ \t]*)",
+        re.IGNORECASE,
+    )
+
+    def _replace_non_url_slashes(text: str) -> str:
+        def _repl(m: re.Match[str]) -> str:
+            if m.group("protected") is not None:
+                return m.group(0)
+            start, end = m.start(), m.end()
+            prev_ch = text[start - 1] if start > 0 else ""
+            next_ch = text[end] if end < len(text) else ""
+            if m.group("slash") == "/" and prev_ch.isdigit() and next_ch.isdigit():
+                return "/"
+            if not prev_ch or prev_ch == "\n" or not next_ch or next_ch == "\n":
+                return ""
+            if RE_CJK_OR_KANA.match(prev_ch) or RE_CJK_OR_KANA.match(next_ch):
+                return "、"
+            return ", "
+
+        return RE_PROTECTED_URL_OR_SLASH.sub(_repl, text)
+
+    def _needs_trailing_comma(match: re.Match[str], trailing_punct: str = "") -> bool:
+        if trailing_punct:
+            return False
+        rest = match.string[match.end():].lstrip()
+        return bool(rest) and rest[0] not in ".,!?;:)]}）］】"
+
+    def _expand_domain_for_speech(host: str) -> str:
+        tokens = [t for t in host.split(".") if t]
+        spoken: list[str] = []
+        for tok in tokens:
+            if tok.lower() == "www":
+                spoken.append(_make_spell_sentinel("WWW") if is_rule_on("en_spell_abbreviations") else "W W W")
+            else:
+                spoken.append(tok.replace("-", " dash ").replace(":", " colon "))
+        return " dot ".join(spoken)
+
+    def _expand_path_for_speech(path: str) -> list[str]:
+        out: list[str] = []
+        for seg in path.split("/"):
+            if not seg:
+                continue
+            seg_spoken = (
+                seg.replace(".", " dot ")
+                .replace("_", " underscore ")
+                .replace("-", " dash ")
+                .replace("?", ", question mark, ")
+                .replace("=", " equals ")
+                .replace("&", " and ")
+                .replace("#", " hash ")
+            )
+            out.append("slash")
+            out.append(seg_spoken)
+        return out
+
+    def _expand_email_for_speech(match: re.Match[str]) -> str:
+        local, domain = match.group(1), match.group(2)
+        local_spoken = (
+            local.replace(".", " dot ")
+            .replace("_", " underscore ")
+            .replace("-", " dash ")
+            .replace("+", " plus ")
+        )
+        suffix = "," if _needs_trailing_comma(match) else ""
+        return f"{local_spoken} at {_expand_domain_for_speech(domain)}{suffix}"
+
+    def _expand_url_for_speech(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        trailing = ""
+        while raw and raw[-1] in ".,!?;:":
+            trailing = raw[-1] + trailing
+            raw = raw[:-1]
+
+        parts: list[str] = []
+        rest = raw
+        low = rest.lower()
+        if low.startswith("https://"):
+            proto = _make_spell_sentinel("HTTPS") if is_rule_on("en_spell_abbreviations") else "H T T P S"
+            parts.append(f"{proto}, colon, slash slash")
+            rest = rest[8:]
+        elif low.startswith("http://"):
+            proto = _make_spell_sentinel("HTTP") if is_rule_on("en_spell_abbreviations") else "H T T P"
+            parts.append(f"{proto}, colon, slash slash")
+            rest = rest[7:]
+
+        host, path = rest.split("/", 1) if "/" in rest else (rest, "")
+        if host:
+            parts.append(_expand_domain_for_speech(host))
+        if path:
+            parts.extend(_expand_path_for_speech(path))
+
+        suffix = trailing if trailing else ("," if _needs_trailing_comma(match) else "")
+        return ", ".join(parts) + suffix
+
+    def _expand_bare_domain_for_speech(match: re.Match[str]) -> str:
+        raw = match.group(1)
+        host, path = raw.split("/", 1) if "/" in raw else (raw, "")
+        parts = [_expand_domain_for_speech(host)]
+        if path:
+            parts.extend(_expand_path_for_speech(path))
+        suffix = "," if _needs_trailing_comma(match) else ""
+        return ", ".join(parts) + suffix
+
+    # =============================================================================
+    # CATEGORY 8: NUMBERS, CURRENCY & TIME NORMALIZATIONS
+    # =============================================================================
+    RE_CURRENCY_USD = re.compile(r"(?:US)?\$(\d+(?:,\d{3})*(?:\.\d+)?)")
+    RE_TIME_AMPM = re.compile(r"\b(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)\b", re.IGNORECASE)
+    RE_TIME_BARE = re.compile(r"(?<!:)\b([01]?\d|2[0-3]):([0-5]\d)\b(?!:\d)")
+    RE_PERCENT_NUM = re.compile(r"(\d+(?:\.\d+)?)%")
+    RE_BARE_LONG_DIGITS = re.compile(
+        r"(?<![\d$€£¥￥])(?<!\d[.,])(\d{5,})(?!\d)(?![.,]\d)(?![%°A-Za-z\u4E00-\u9FFF\u3040-\u30FF])"
+    )
+
+    EN_DIGITS = {
+        "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
+        "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+    }
+    ZH_DIGITS = {
+        "0": "零", "1": "一", "2": "二", "3": "三", "4": "四",
+        "5": "五", "6": "六", "7": "七", "8": "八", "9": "九",
+    }
+    JA_DIGITS = {
+        "0": "ゼロ", "1": "イチ", "2": "ニ", "3": "サン", "4": "ヨン",
+        "5": "ゴ", "6": "ロク", "7": "ナナ", "8": "ハチ", "9": "キュウ",
+    }
+
+
+    def _digits_to_words(digits: str, lang_code: str) -> str:
+        if lang_code == "cmn":
+            return "".join(ZH_DIGITS.get(d, d) for d in digits)
+        if lang_code == "ja":
+            return " ".join(JA_DIGITS.get(d, d) for d in digits)
+        return " ".join(EN_DIGITS.get(d, d) for d in digits)
+
+    def _fmt_usd_en(match: re.Match[str]) -> str:
+        clean = match.group(1).replace(",", "")
+        if "." in clean:
+            whole_s, frac_s = clean.split(".", 1)
+            whole = int(whole_s or "0")
+            cents = int((frac_s + "00")[:2])
+            parts: list[str] = []
+            if whole > 0 or cents == 0:
+                parts.append(f"{whole} {'dollar' if whole == 1 else 'dollars'}")
+            if cents > 0:
+                parts.append(f"{cents} {'cent' if cents == 1 else 'cents'}")
+            return " and ".join(parts)
+        whole = int(clean)
+        return f"{whole} {'dollar' if whole == 1 else 'dollars'}"
+
+    def _fmt_time_ampm(match: re.Match[str]) -> str:
+        hr, mn, mer = match.group(1), match.group(2), match.group(3)
+        letters = "".join(ch.upper() for ch in mer if ch.isalpha())
+        mn_spoken = "o'clock" if mn == "00" else (f"oh {int(mn)}" if mn.startswith("0") else mn)
+        mer_out = _make_spell_sentinel(letters) if is_rule_on("en_spell_abbreviations") else " ".join(letters)
+        return f"{int(hr)} {mn_spoken} {mer_out}"
+
+    def _fmt_time_bare(match: re.Match[str]) -> str:
+        hr, mn = match.group(1), match.group(2)
+        mn_spoken = "o'clock" if mn == "00" else (f"oh {int(mn)}" if mn.startswith("0") else mn)
+        return f"{int(hr)} {mn_spoken}"
+
+    # =============================================================================
+    # CATEGORY 9: ENGLISH INITIALISM SPELLING & EXACT A-Z IPA INJECTION
+    # =============================================================================
+    RE_WORD_NUM_SPLIT = re.compile(r"\b([A-Za-z]{3,})(\d+)\b")
+    RE_NUM_WORD_SPLIT = re.compile(r"\b(\d+)([A-Za-z]{3,})\b")
+    RE_EN_TOKEN = re.compile(r"(⟪SPELL:[^⟫]+⟫|\b[A-Za-z0-9]+\b)")
+    RE_ORDINAL = re.compile(r"^\d+(?:st|nd|rd|th)$", re.IGNORECASE)
+    RE_ALNUM_ABBR = re.compile(r"^(?:[A-Za-z]{1,2}\d+[A-Za-z]*|\d+[A-Za-z]{1,2})$")
+    RE_CONSONANT_ONLY = re.compile(r"^[bcdfghjklmnpqrstvwxz]{2,6}$", re.IGNORECASE)
+    RE_LETTER_DIGIT_PARTS = re.compile(r"[A-Za-z]|\d+")
+
+    EN_LETTER_IPA = {
+        "A": "eɪ", "B": "biː", "C": "siː", "D": "diː", "E": "iː", "F": "ɛf",
+        "G": "dʒiː", "H": "eɪtʃ", "I": "aɪ", "J": "dʒeɪ", "K": "keɪ", "L": "ɛl",
+        "M": "ɛm", "N": "ɛn", "O": "oʊ", "P": "piː", "Q": "kjuː", "R": "ɑːɹ",
+        "S": "ɛs", "T": "tiː", "U": "juː", "V": "viː", "W": "dʌbəljuː",
+        "X": "ɛks", "Y": "waɪ", "Z": "ziː",
+    }
+
+    ALWAYS_SPELL_LOWER = {
+        # Internet slang & chat
+        "af", "afk", "aka", "ama", "diy", "eta", "faq", "fomo", "fyi", "hmu",
+        "icymi", "idk", "iirc", "imho", "imo", "irl", "iykyk", "lmao", "lmfao",
+        "lol", "ok", "omg", "ootd", "otw", "pov", "rofl", "tba", "tmi", "ttyl",
+        "ymmv",
+        # Tech, computing & AI
+        "aes", "agi", "ai", "alu", "amd", "ami", "api", "apk", "arp", "asr",
+        "ast", "avi", "aws", "bi", "ci", "cli", "cpu", "dao", "ddos", "dmarc",
+        "dpi", "dram", "efi", "eof", "erp", "esim", "exe", "fpga", "gpu", "gui",
+        "hdmi", "heic", "hevc", "iaas", "icmp", "ide", "imap", "io", "ios",
+        "iot", "ip", "irc", "irq", "isa", "iso", "isp", "jpa", "jre", "kde",
+        "ldap", "lru", "lte", "mfa", "mmo", "mov", "msi", "mtu", "npu", "nvme",
+        "oauth", "ocr", "odbc", "oem", "oid", "olap", "oled", "oltp", "oom",
+        "opc", "orm", "os", "osi", "ota", "otp", "paas", "pci", "pcie", "pki",
+        "poe", "ppi", "psu", "pwa", "qled", "qos", "rfid", "rmi", "rsa", "rtos",
+        "sata", "seo", "sha", "sla", "soa", "soc", "spi", "sram", "sre", "sso",
+        "tpu", "tty", "tui", "ua", "uart", "udp", "uefi", "uhd", "ui", "uml",
+        "ups", "uri", "url", "usb", "utf", "uuid", "ux", "vdi", "vga", "vlan",
+        "voip", "vram", "waf", "wep", "wma", "wpa", "yuv",
+        # Business, finance & workplace
+        "ach", "aml", "apr", "arr", "atm", "cagr", "ceo", "cfo", "cio", "ciso",
+        "cmo", "cna", "coo", "cpa", "cpi", "cpo", "cto", "ebit", "ebitda",
+        "ein", "eod", "eom", "eoy", "esg", "etf", "fha", "fob", "gaap", "hmo",
+        "hra", "hsa", "iban", "ipo", "ira", "irs", "kpi", "kyc", "mba", "nda",
+        "okr", "ooo", "otc", "pda", "pii", "pos", "ppa", "ppe", "ppo", "pto",
+        "qa", "rfi", "roi", "rsu", "sba", "sku", "sme", "sop", "tam", "vip",
+        "wto", "ytd",
+        # Medical, science & biology
+        "adhd", "als", "bmi", "bpa", "copd", "dna", "ecg", "eeg", "ekg", "emt",
+        "ent", "gmo", "hiv", "ibs", "icu", "iv", "ivf", "mri", "mrna", "mrsa",
+        "nicu", "ocd", "rna", "sti", "tbi", "uti", "uv", "uva", "uvb",
+        # Organizations, government, places & media
+        "aclu", "atf", "cia", "dea", "dpa", "ecb", "epa", "espn", "eu", "faa",
+        "fbi", "fda", "fdic", "gsa", "hbo", "iaea", "icao", "icj", "imdb",
+        "imf", "ioc", "itu", "nba", "ncaa", "ngo", "nih", "noaa", "nsa", "ny",
+        "nyc", "nyse", "oecd", "pga", "psa", "tsa", "uae", "uaw", "ufc", "uk",
+        "un", "unhcr", "usa", "usda", "va", "wwe",
+        # Everyday, transport & hardware
+        "abc", "ac", "atv", "awd", "dui", "dwi", "ev", "hvac", "id", "ufo",
+        "uhf",
+    }
+
+    CONSONANT_SKIP = {
+        "dr", "jr", "mr", "mrs", "ms", "msgr", "sgt", "sr", "st",
+        "ft", "hr", "hrs", "lb", "lbs", "pt", "pts", "qt", "qts", "sq", "tbsp",
+        "tsp", "wk", "wks", "wt",
+        "blvd", "ch", "ltd", "mfg", "mgmt", "mktg", "pg", "pgs", "pkg", "pkgs",
+        "plz", "rd", "rm", "rms", "stmt", "vs",
+        "crwth", "cwm", "cwms", "nth", "tsktsk",
+        "brr", "brrr", "bzz", "bzzz", "grr", "grrr", "hm", "hmm", "hmmm", "mm",
+        "mmm", "mmmm", "pff", "pfft", "psht", "psst", "sh", "shh", "shhh",
+        "tsk", "zz", "zzz", "zzzz",
+    }
+
+    def _make_spell_sentinel(token: str) -> str:
+        parts = RE_LETTER_DIGIT_PARTS.findall(token.upper())
+        return f"{SPELL_OPEN}{':'.join(parts)}{SPELL_CLOSE}"
+
+    def _should_spell_token(tok: str) -> bool:
+        low = tok.lower()
+        if not tok or tok.isdigit() or RE_ORDINAL.match(tok):
+            return False
+        if low in ALWAYS_SPELL_LOWER:
+            return True
+        if RE_ALNUM_ABBR.match(tok) and len(tok) <= 6:
+            return True
+        if RE_CONSONANT_ONLY.match(tok) and low not in CONSONANT_SKIP:
+            return True
+        return False
+
+    def _expand_english_tokens(text: str) -> str:
+        text = RE_WORD_NUM_SPLIT.sub(r"\1 \2", text)
+        text = RE_NUM_WORD_SPLIT.sub(r"\1 \2", text)
+
+        def _repl(match: re.Match[str]) -> str:
+            tok = match.group(0)
+            if tok.startswith(SPELL_OPEN):
+                return tok
+            if _should_spell_token(tok):
+                return _make_spell_sentinel(tok)
+            return tok
+
+        return RE_EN_TOKEN.sub(_repl, text)
+
+    def _strip_spell_sentinels(text: str) -> str:
+        return RE_SPELL_SENTINEL.sub(lambda m: ", ".join(m.group(1).split(":")), text)
+
+    # =============================================================================
+    # CATEGORY 10 & 11: ZH / JA SPECIFIC NORMALIZATIONS
+    # =============================================================================
+    RE_HOST_ALPHA_TOKEN = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]+)(?![A-Za-z0-9])")
+    RE_ZH_EMBED_SPLIT = re.compile(r"(⟪EN:[^⟫]+⟫|[A-Z])")
+    FALLBACK_EN_WORD_IPA = {"percent": "pɚsˈɛnt"}
+
+    JA_LETTER_KATAKANA = {
+        "A": "エー", "B": "ビー", "C": "シー", "D": "ディー", "E": "イー", "F": "エフ",
+        "G": "ジー", "H": "エイチ", "I": "アイ", "J": "ジェイ", "K": "ケー", "L": "エル",
+        "M": "エム", "N": "エヌ", "O": "オー", "P": "ピー", "Q": "キュー", "R": "アール",
+        "S": "エス", "T": "ティー", "U": "ユー", "V": "ブイ", "W": "ダブリュー",
+        "X": "エックス", "Y": "ワイ", "Z": "ゼット",
+    }
+
+    def _normalize_segment_text(text: str, lang_code: str, end_pause: float) -> str:
+        if lang_code.startswith("en"):
+            if is_rule_on("en_url_email_domain"):
+                text = RE_EMAIL.sub(_expand_email_for_speech, text)
+                text = RE_BARE_URL.sub(_expand_url_for_speech, text)
+                text = RE_BARE_DOMAIN.sub(_expand_bare_domain_for_speech, text)
+            if is_rule_on("en_numbers_currency_time"):
+                text = RE_BARE_LONG_DIGITS.sub(lambda m: _digits_to_words(m.group(1), "en"), text)
+                text = RE_CURRENCY_USD.sub(_fmt_usd_en, text)
+                text = RE_TIME_AMPM.sub(_fmt_time_ampm, text)
+                text = RE_TIME_BARE.sub(_fmt_time_bare, text)
+            if is_rule_on("en_spell_abbreviations"):
+                text = _expand_english_tokens(text)
+            text = RE_WHITESPACE.sub(" ", text).strip()
+            if (
+                is_rule_on("segmentation_and_pauses")
+                and end_pause >= PAUSE_SENTENCE
+                and text
+                and text[-1] not in ".!?;:"
+                and not text.endswith(SPELL_CLOSE)
+            ):
+                text = f"{text}."
+            return text
+
+        if lang_code == "cmn" and is_rule_on("zh_normalizations"):
+            text = RE_BARE_LONG_DIGITS.sub(lambda m: _digits_to_words(m.group(1), "cmn"), text)
+            text = RE_CURRENCY_USD.sub(lambda m: f"{m.group(1).replace(',', '')}元", text)
+            text = text.replace("&", "和")
+            text = RE_HOST_ALPHA_TOKEN.sub(lambda m: " " + " ".join(m.group(0).upper()) + " ", text)
+            text = RE_PERCENT_NUM.sub(r"\1 ⟪EN:percent⟫", text)
+            return RE_WHITESPACE.sub(" ", text).strip()
+
+        if lang_code == "ja" and is_rule_on("ja_normalizations"):
+            text = RE_BARE_LONG_DIGITS.sub(lambda m: _digits_to_words(m.group(1), "ja"), text)
+            text = RE_CURRENCY_USD.sub(lambda m: f"{m.group(1).replace(',', '')}ドル", text)
+            text = RE_PERCENT_NUM.sub(r"\1パーセント", text)
+            text = RE_HOST_ALPHA_TOKEN.sub(
+                lambda m: "".join(JA_LETTER_KATAKANA[ch] for ch in m.group(0).upper() if ch in JA_LETTER_KATAKANA),
+                text,
+            )
+            return RE_WHITESPACE.sub(" ", text).strip()
+
+        return RE_WHITESPACE.sub(" ", text).strip()
+
+    # =============================================================================
+    # CATEGORY 4, 5 & 6: SEGMENTATION, MIXED-SCRIPT ROUTING & HOST-VOICE RETENTION
+    # =============================================================================
+    RE_BRACKET_SPLIT = re.compile(r"([()（）\[\]【】])")
+    RE_SENTENCE_SPLIT = re.compile(r"(?<=[。！？!?；;])|(?<!\d\.)(?<=\.)\s+")
+    RE_CLAUSE_SPLIT = re.compile(r"(?<=[，、])\s*|(?<=,)(?!\d)\s*|(?<=[：:])(?=\s|[^0-9/])\s*")
+    RE_JA_ZH_SPACE = re.compile(r"(?<=[\u3040-\u30FF])[ \t]+(?=[\u4E00-\u9FFF\u3400-\u4DBF])")
+
+    RE_LATIN_RUN = re.compile(
+        r"("
+        r"(?:https?://|www\.)[^\s<>\"'()（）\[\]【】]+"
+        r"|[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+"
+        r"|(?:\b\d{1,2}:\d{2}(?:\s*(?:a\.?m\.?|p\.?m\.?))?\b|[A-Za-z0-9]*[A-Za-z]{2,}[A-Za-z0-9'.\-]*|[A-Za-z]+\d+[A-Za-z0-9]*|\d+[A-Za-z]+)"
+        r"(?:[ \t]+(?:&[ \t]+)?(?:\$\d+(?:,\d{3})*(?:\.\d+)?|\b\d{1,2}:\d{2}(?:\s*(?:a\.?m\.?|p\.?m\.?))?\b|[A-Za-z0-9'.\-]*[A-Za-z][A-Za-z0-9'.\-]*))*"
+        r")"
+    )
+
+    def _detect_non_latin_lang(text: str) -> Optional[str]:
+        if RE_KANA.search(text):
+            return "ja"
+        if RE_CJK.search(text):
+            return "cmn"
+        if RE_DEVANAGARI.search(text):
+            return "hi"
+        return None
+
+    def _should_stay_in_host_lang(part: str) -> bool:
+        if not is_rule_on("keep_initialisms_in_host_voice"):
+            return False
+        stripped = part.strip()
+        if not stripped:
+            return True
+        if RE_EMAIL.search(stripped) or RE_BARE_URL.search(stripped) or RE_BARE_DOMAIN.search(stripped):
+            return False
+        if " " in stripped or "\t" in stripped:
+            return False
+        if len(stripped) == 1 and stripped.isalpha():
+            return True
+        if stripped.isalpha() and _should_spell_token(stripped):
+            return True
+        return False
+
+    def _hard_wrap_safe(text: str, max_chars: int) -> list[str]:
+        out: list[str] = []
+        remaining = text.strip()
+        while len(remaining) > max_chars:
+            cut = remaining.rfind(", ", 0, max_chars + 1)
+            if cut >= max_chars // 3:
+                cut += 1
+            else:
+                cut = remaining.rfind(" ", 0, max_chars + 1)
+                if cut < max_chars // 2:
+                    cut = max_chars
+            last_open = remaining.rfind(SPELL_OPEN, 0, cut)
+            last_close = remaining.rfind(SPELL_CLOSE, 0, cut)
+            if last_open > last_close:
+                close_pos = remaining.find(SPELL_CLOSE, cut)
+                if close_pos != -1:
+                    cut = close_pos + len(SPELL_CLOSE)
+            part = remaining[:cut].strip()
+            if part:
+                out.append(part)
+            remaining = remaining[cut:].strip()
+        if remaining:
+            out.append(remaining)
+        return out
+
+    def _split_script_runs(clause: str, latin_lang: str, base_lang: str, clause_pause: float) -> list[SpeechSegment]:
+        if not is_rule_on("auto_detect_lang_routing"):
+            return [SpeechSegment(clause, base_lang, clause_pause)]
+
+        sub_clauses = [s.strip() for s in RE_JA_ZH_SPACE.split(clause) if s and s.strip()]
+        if len(sub_clauses) > 1:
+            out: list[SpeechSegment] = []
+            for i, sub in enumerate(sub_clauses):
+                p = clause_pause if i == len(sub_clauses) - 1 else (PAUSE_CLAUSE if is_rule_on("segmentation_and_pauses") else 0.0)
+                out.extend(_split_script_runs(sub, latin_lang, base_lang, p))
+            return out
+
+        non_latin = _detect_non_latin_lang(clause)
+        if non_latin is None:
+            return [SpeechSegment(clause, latin_lang, clause_pause)]
+
+        raw_parts = [p for p in RE_LATIN_RUN.split(clause) if p]
+        merged: list[tuple[str, str]] = []
+        for part in raw_parts:
+            stripped = part.strip()
+            if not stripped:
+                continue
+            part_lang = _detect_non_latin_lang(stripped)
+            if part_lang is None:
+                part_lang = non_latin if _should_stay_in_host_lang(stripped) else latin_lang
+            if merged and merged[-1][1] == part_lang:
+                sep = " " if part_lang == latin_lang else ""
+                merged[-1] = (f"{merged[-1][0]}{sep}{stripped}", part_lang)
+            else:
+                merged.append((stripped, part_lang))
+
+        speakable = [(txt, lng) for txt, lng in merged if RE_SPEAKABLE.search(txt)]
+        if not speakable:
+            return []
+
+        segments: list[SpeechSegment] = []
+        for idx, (txt, lng) in enumerate(speakable):
+            is_last = idx == len(speakable) - 1
+            pause = clause_pause if is_last else (PAUSE_LANG_SWITCH if is_rule_on("segmentation_and_pauses") else 0.0)
+            segments.append(SpeechSegment(txt, lng, pause))
+        return segments
+
+    def _preprocess_text(text: str) -> str:
+        if is_rule_on("clean_markdown"):
+            text = _apply_clean_markdown(text)
+        else:
+            text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+        if is_rule_on("restore_flattened_structure"):
+            text = _restore_flattened_labels(text)
+            text = _restore_flattened_list_items(text)
+
+        if is_rule_on("non_url_slashes"):
+            text = _replace_non_url_slashes(text)
+
+        if is_rule_on("clean_markdown") or is_rule_on("restore_flattened_structure") or is_rule_on("non_url_slashes"):
+            text = RE_WHITESPACE.sub(" ", text)
+            text = RE_NEWLINES.sub("\n", text).strip()
+
+        return text
+
+    def build_speech_segments(text: str, base_lang: str, max_chars: int = MAX_CHUNK_CHARS) -> list[SpeechSegment]:
+        """Main entry point called by app.py to clean, segment, route, and normalize input text."""
+        if not RULES_ENABLED:
+            raw = text.strip()
+            return [SpeechSegment(raw, base_lang, 0.0)] if raw else []
+
+        cleaned = _preprocess_text(text)
+        if not cleaned:
+            return []
+
+        latin_lang = base_lang if base_lang.startswith(("en", "es", "fr", "it", "pt")) else "en-us"
+        segments: list[SpeechSegment] = []
+
+        if not is_rule_on("segmentation_and_pauses"):
+            runs = _split_script_runs(cleaned, latin_lang, base_lang, 0.0)
+            for seg in runs:
+                norm = _normalize_segment_text(seg.text, seg.lang, 0.0)
+                if norm and RE_SPEAKABLE.search(norm):
+                    segments.append(SpeechSegment(norm, seg.lang, 0.0))
+            return segments
+
+        lines = [ln.strip() for ln in cleaned.split("\n") if ln and ln.strip()]
+        for line_idx, line in enumerate(lines):
+            first_in_line = line_idx > 0
+            sents = [s.strip() for s in RE_SENTENCE_SPLIT.split(line) if s and s.strip()]
+            for s_idx, sent in enumerate(sents):
+                sent_pause = PAUSE_LINE if s_idx == len(sents) - 1 else PAUSE_SENTENCE
+
+                b_tokens = [t.strip() for t in RE_BRACKET_SPLIT.split(sent) if t and t.strip()]
+                b_parts = [t for t in b_tokens if t not in "()（）[]【】"]
+                for b_idx, b_part in enumerate(b_parts):
+                    b_pause = sent_pause if b_idx == len(b_parts) - 1 else PAUSE_BRACKET
+
+                    clauses = [c.strip() for c in RE_CLAUSE_SPLIT.split(b_part) if c and c.strip()]
+                    for c_idx, clause in enumerate(clauses):
+                        c_pause = b_pause if c_idx == len(clauses) - 1 else PAUSE_CLAUSE
+
+                        runs = _split_script_runs(clause, latin_lang, base_lang, c_pause)
+                        for seg in runs:
+                            norm = _normalize_segment_text(seg.text, seg.lang, seg.pause_after)
+                            if not norm or not RE_SPEAKABLE.search(norm):
+                                continue
+                            if len(norm) <= max_chars:
+                                segments.append(SpeechSegment(norm, seg.lang, seg.pause_after, first_in_line))
+                                first_in_line = False
+                            else:
+                                wrapped = _hard_wrap_safe(norm, max_chars)
+                                for w_idx, w_part in enumerate(wrapped):
+                                    w_pause = seg.pause_after if w_idx == len(wrapped) - 1 else PAUSE_CLAUSE
+                                    segments.append(SpeechSegment(w_part, seg.lang, w_pause, first_in_line))
+                                    first_in_line = False
+        return segments
+
+    def resolve_segment_voice(
+        seg_lang: str, base_voice: str, base_lang: str, available_voices: set[str]
+    ) -> tuple[str, str]:
+        """Route segment to matching language voice when auto_detect_lang_routing is ON."""
+        if not is_rule_on("auto_detect_lang_routing") or seg_lang == base_lang:
+            return base_voice, (base_lang if not is_rule_on("auto_detect_lang_routing") else seg_lang)
+        alt_voice = LANG_DEFAULT_VOICE.get(seg_lang)
+        if alt_voice and (not available_voices or alt_voice in available_voices):
+            return alt_voice, seg_lang
+        return base_voice, seg_lang
+
+    # =============================================================================
+    # CUSTOM PHONEMIZATION HOOKS (ZH EMBEDDED A-Z/EN & EN SPELL SENTINEL IPA)
+    # =============================================================================
+    def _phonemize_zh_with_letters(
+        text: str, tts_engine: Any, zh_g2p: Any, misaki_fn: Callable[[Any, str], Optional[str]]
+    ) -> Optional[str]:
+        if zh_g2p is None:
+            return None
+        if not is_rule_on("zh_normalizations") or not RE_ZH_EMBED_SPLIT.search(text):
+            return misaki_fn(zh_g2p, text)
+
+        tokenizer = getattr(tts_engine, "tokenizer", None)
+        phonemize_fn = getattr(tokenizer, "phonemize", None)
+
+        parts = [p for p in RE_ZH_EMBED_SPLIT.split(text) if p and p.strip()]
+        out_phonemes: list[str] = []
+        for part in parts:
+            tok = part.strip()
+            if tok.startswith("⟪EN:") and tok.endswith("⟫"):
+                word = tok[4:-1].strip()
+                word_ph = None
+                if callable(phonemize_fn):
+                    try:
+                        ph = phonemize_fn(word, lang="en-us")
+                        if isinstance(ph, str) and ph.strip():
+                            word_ph = ph.strip()
+                    except Exception:
+                        pass
+                word_ph = word_ph or FALLBACK_EN_WORD_IPA.get(word.lower())
+                if word_ph:
+                    out_phonemes.append(word_ph)
+            elif len(tok) == 1 and "A" <= tok <= "Z":
+                out_phonemes.append(EN_LETTER_IPA[tok])
+            else:
+                zh_ph = misaki_fn(zh_g2p, tok)
+                if zh_ph:
+                    out_phonemes.append(zh_ph)
+        joined = " ".join(out_phonemes).strip()
+        return joined or None
+
+    def _append_en_text_phonemes(out_phonemes: list[str], raw_slice: str, phonemize_fn: Any, lang_code: str):
+        chunk = raw_slice.strip()
+        if not chunk:
+            return
+        m_punct = RE_LEADING_PUNCT.match(chunk)
+        if m_punct:
+            punct = m_punct.group(1)
+            if out_phonemes:
+                out_phonemes[-1] = f"{out_phonemes[-1]}{punct}"
+            chunk = chunk[m_punct.end():].strip()
+        if chunk:
+            ph = phonemize_fn(chunk, lang=lang_code)
+            if isinstance(ph, str) and ph.strip():
+                out_phonemes.append(ph.strip())
+
+    def _phonemize_en_with_spelled_letters(text: str, lang_code: str, tts_engine: Any) -> Optional[str]:
+        tokenizer = getattr(tts_engine, "tokenizer", None)
+        phonemize_fn = getattr(tokenizer, "phonemize", None)
+        if not callable(phonemize_fn):
+            return None
+
+        out_phonemes: list[str] = []
+        pos = 0
+        for match in RE_SPELL_SENTINEL.finditer(text):
+            _append_en_text_phonemes(out_phonemes, text[pos:match.start()], phonemize_fn, lang_code)
+            for item in match.group(1).split(":"):
+                if len(item) == 1 and "A" <= item <= "Z":
+                    out_phonemes.append(EN_LETTER_IPA[item])
+                elif item:
+                    ph = phonemize_fn(item, lang=lang_code)
+                    if isinstance(ph, str) and ph.strip():
+                        out_phonemes.append(ph.strip())
+            pos = match.end()
+
+        _append_en_text_phonemes(out_phonemes, text[pos:], phonemize_fn, lang_code)
+        joined = " ".join(out_phonemes).strip()
+        return joined or None
+
+    def phonemize_segment(
+        chunk: str,
+        lang_code: str,
+        tts_engine: Any,
+        zh_g2p: Any,
+        ja_g2p: Any,
+        misaki_fn: Callable[[Any, str], Optional[str]],
+    ) -> tuple[Optional[str], str]:
+        """Return (phonemes_or_None, fallback_text) for a segment."""
+        phonemes: Optional[str] = None
+        if lang_code == "cmn" and zh_g2p is not None:
+            phonemes = _phonemize_zh_with_letters(chunk, tts_engine, zh_g2p, misaki_fn)
+        elif lang_code == "ja" and ja_g2p is not None:
+            phonemes = misaki_fn(ja_g2p, chunk)
+        elif lang_code.startswith("en") and SPELL_OPEN in chunk and is_rule_on("en_spell_abbreviations"):
+            phonemes = _phonemize_en_with_spelled_letters(chunk, lang_code, tts_engine)
+
+        fallback_text = _strip_spell_sentinels(chunk) if SPELL_OPEN in chunk else chunk
+        return phonemes, fallback_text
+
+    # =============================================================================
+    # STUDIO UI HIGHLIGHT TOKENIZER & SENTINEL DISPLAY CLEANER
+    # =============================================================================
+    RE_EN_SENTINEL = re.compile(r"⟪EN:([^⟫]+)⟫")
+    RE_CJK_HL_TOKEN = re.compile(r"(?:[A-Za-z0-9]+|[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF])(?:[，。！？、：；,.!?;:]+)?")
+
+    def format_display_text(text: str) -> str:
+        """Convert internal IPA sentinels back into readable display text for UI highlighting."""
+        text = RE_SPELL_SENTINEL.sub(lambda m: "".join(m.group(1).split(":")), text)
+        text = RE_EN_SENTINEL.sub(r"\1", text)
+        return RE_WHITESPACE.sub(" ", text).strip()
+
+    def tokenize_segment_for_highlight(
+        text: str, lang_code: str, start_sec: float, end_sec: float, seg_idx: int, new_line: bool = False
+    ) -> list[dict[str, Any]]:
+        """Distribute exact segment audio duration across words (EN/Latin) or characters (ZH/JA)."""
+        is_cjk = lang_code in ("cmn", "ja")
+        raw_tokens = (RE_CJK_HL_TOKEN.findall(text) or [text]) if is_cjk else [w for w in text.split() if w]
+        if not raw_tokens:
+            return []
+
+        weights: list[float] = []
+        for tok in raw_tokens:
+            core_len = sum(1 for ch in tok if ch.isalnum())
+            w = max(1.0, float(core_len) if not is_cjk else max(1.0, core_len * 0.85))
+            if tok[-1] in ",，、:：":
+                w += 0.65
+            elif tok[-1] in ".。!！?？;；":
+                w += 0.9
+            weights.append(w)
+
+        total_w = sum(weights) or 1.0
+        dur = max(0.01, end_sec - start_sec)
+        cursor = start_sec
+        result: list[dict[str, Any]] = []
+
+        for i, (tok, w) in enumerate(zip(raw_tokens, weights)):
+            t_dur = dur * (w / total_w)
+            tok_end = end_sec if i == len(raw_tokens) - 1 else cursor + t_dur
+            result.append({
+                "text": tok,
+                "start": round(cursor, 3),
+                "end": round(tok_end, 3),
+                "lang": lang_code,
+                "seg_idx": seg_idx,
+                "new_line": new_line and i == 0,
+                "space_after": (not is_cjk) or (i == len(raw_tokens) - 1),
+            })
+            cursor = tok_end
+        return result

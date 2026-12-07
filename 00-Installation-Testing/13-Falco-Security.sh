@@ -3,7 +3,8 @@
 #  [13] Falco Runtime Security
 #  Modern eBPF Kernel Threat Detection & Falcosidekick UI Ingress
 #
-#  Usage: ./13-Falco-Security.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./13-Falco-Security.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -e
 
@@ -18,13 +19,30 @@ fi
 fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
-  kubectl apply -f "$HOME/13-Falco-Security/1-Falco-Namespace.yaml" || true
-  kubectl apply -f "$HOME/13-Falco-Security/My-Falco-ExternalSecret.yaml" || true
+  local already_installed=0
+  if helm status falco -n falco >/dev/null 2>&1; then
+    already_installed=1
+  fi
+
+  kubectl apply -f "$HOME/13-Falco-Security/1-Falco-Namespace.yaml"
+  kubectl apply -f "$HOME/13-Falco-Security/My-Falco-ExternalSecret.yaml"
   helm upgrade --install falco falcosecurity/falco \
     -n falco --create-namespace \
-    -f "$HOME/13-Falco-Security/My-Falco-Config.yaml" || true
-  kubectl apply -f "$HOME/13-Falco-Security/2-Falco-Ingress.yaml" || true
-  echo "=== [13 Installation Finished Successfully] ==="
+    -f "$HOME/13-Falco-Security/My-Falco-Config.yaml"
+  kubectl apply -f "$HOME/13-Falco-Security/2-Falco-Ingress.yaml"
+
+  if [ "$already_installed" -eq 1 ]; then
+    kubectl get externalsecret -n falco --no-headers 2>/dev/null | awk '{print $1}' | while read -r name; do
+      if [ -n "$name" ]; then
+        kubectl annotate externalsecret "$name" -n falco force-sync="$(date +%s)" --overwrite >/dev/null
+      fi
+    done
+    kubectl rollout restart deploy -n falco 2>/dev/null || true
+    kubectl rollout restart ds -n falco 2>/dev/null || true
+    echo "=== [13 Re-apply & Rollout Restart Completed Successfully] ==="
+  else
+    echo "=== [13 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
@@ -37,30 +55,19 @@ do_test() {
   echo "=== [13 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  do_install
-  kubectl get externalsecret -n falco --no-headers 2>/dev/null | awk '{print $1}' | while read -r name; do
-    [ -n "$name" ] && kubectl annotate externalsecret "$name" -n falco force-sync="$(date +%s)" --overwrite >/dev/null 2>&1 || true
-  done
-  kubectl rollout restart deploy -n falco 2>/dev/null || true
-  kubectl rollout restart ds -n falco 2>/dev/null || true
-  echo "=== [13 Restart/Rollover Completed Successfully] ==="
+do_delete() {
+  kubectl delete ns falco --ignore-not-found
+  helm uninstall falco -n falco --ignore-not-found
+  kubectl delete -f "$HOME/13-Falco-Security" --ignore-not-found
+  echo "=== [13 Deletion Completed Successfully] ==="
 }
 
-do_uninstall() {
-  [ -d "$HOME/13-Falco-Security" ] && kubectl delete -f "$HOME/13-Falco-Security" --ignore-not-found 2>/dev/null || true
-  helm uninstall falco -n falco 2>/dev/null || true
-  kubectl delete ns falco --ignore-not-found 2>/dev/null || true
-  echo "=== [13 Uninstallation Completed Successfully] ==="
-}
-
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

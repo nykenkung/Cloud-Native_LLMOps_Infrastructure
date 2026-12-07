@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llamacpp-reranker-deploy
+  namespace: llamacpp-rocm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llamacpp-reranker
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: llamacpp-reranker
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+      - name: llamacpp-reranker
+        image: ghcr.io/ggml-org/llama.cpp:server
+        args:
+          - "--models-preset"
+          - "/config/models-preset.ini"
+          - "--models-max"
+          - "1"
+          - "--host"
+          - "0.0.0.0"
+          - "--port"
+          - "8081"
+        ports:
+        - name: http
+          containerPort: 8081
+          protocol: TCP
+        volumeMounts:
+        - name: models
+          mountPath: /opt/models
+          readOnly: true
+        - name: config
+          mountPath: /config
+          readOnly: true
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 20
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: "1"
+            memory: "1Gi"
+          limits:
+            cpu: "4"
+            memory: "4Gi"
+      volumes:
+      - name: models
+        hostPath:
+          path: /opt/models
+          type: DirectoryOrCreate
+      - name: config
+        configMap:
+          name: my-llamacpp-reranker-config

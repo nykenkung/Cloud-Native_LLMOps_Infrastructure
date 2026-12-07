@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-llamacpp-config
+  namespace: llamacpp-rocm
+data:
+  models-preset.ini: |
+    version = 1
+
+    [*]
+    flash-attn = on
+    threads = 16
+    threads-batch = 24
+    timeout = 300
+    parallel = 2
+    cont-batching = true
+    batch-size = 2048
+    ubatch-size = 512
+    predict = 8192
+    ctx-size = 32768
+    cache-type-k = q8_0
+    cache-type-v = q8_0
+    cache-reuse = 256
+    cache-ram = 8192
+    n-gpu-layers = 90
+    metrics = true
+
+    [Qwen3.6-35B-A3B MoE (Heretic MTP Q4_K_M)]
+    model = /opt/models/llmfan46__Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-GGUF/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q4_K_M.gguf
+    mmproj = /opt/models/llmfan46__Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-GGUF/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-mmproj-BF16.gguf
+    mmproj-offload = true
+    spec-type = draft-mtp
+    spec-draft-n-max = 2
+    alias = default
+    load-on-startup = true

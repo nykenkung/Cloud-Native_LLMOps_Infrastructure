@@ -1,0 +1,131 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crispasr-deploy
+  namespace: crispasr
+  labels:
+    app: crispasr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: crispasr
+  template:
+    metadata:
+      labels:
+        app: crispasr
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+      - name: crispasr
+        image: docker.io/library/python:3.12-slim-bookworm
+        command: ["/bin/bash", "-c"]
+        args:
+          - |
+            set -e
+            export PATH="/opt/crispasr/venv/bin:$PATH"
+            export LD_LIBRARY_PATH="/opt/crispasr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            export PIP_CACHE_DIR="/opt/crispasr/pip-cache"
+
+            # Fast path: skip apt-get and pip completely once lean venv exists on hostPath
+            if [ ! -f /opt/crispasr/venv/.ready_cpu_omnivoice_v1 ]; then
+              apt-get update -y && apt-get install -y --no-install-recommends libgomp1
+              rm -rf /var/lib/apt/lists/*
+
+              mkdir -p /opt/crispasr/lib /opt/crispasr/pip-cache /opt/crispasr/.pip-tmp
+              cp -a /usr/lib/*-linux-gnu/libgomp.so.1* /opt/crispasr/lib/
+
+              rm -rf /opt/crispasr/venv
+              python3 -m venv /opt/crispasr/venv
+              TMPDIR=/opt/crispasr/.pip-tmp /opt/crispasr/venv/bin/pip install \
+                fastapi uvicorn python-multipart numpy crispasr static-ffmpeg
+              rm -rf /opt/crispasr/.pip-tmp
+
+              /opt/crispasr/venv/bin/python -c "import os, shutil, static_ffmpeg; static_ffmpeg.add_paths(); bins = {n: shutil.which(n) for n in ('ffmpeg', 'ffprobe')}; assert all(p and os.path.isfile(p) for p in bins.values()), f'Missing binaries: {bins}'; [os.unlink(f'/opt/crispasr/venv/bin/{n}') for n in bins if os.path.lexists(f'/opt/crispasr/venv/bin/{n}')]; [os.symlink(p, f'/opt/crispasr/venv/bin/{n}') for n, p in bins.items()]"
+
+              /opt/crispasr/venv/bin/ffmpeg -version >/dev/null
+              /opt/crispasr/venv/bin/ffprobe -version >/dev/null
+
+              touch /opt/crispasr/venv/.ready_cpu_omnivoice_v1
+            fi
+
+            exec /opt/crispasr/venv/bin/uvicorn config:app --app-dir /app --host 0.0.0.0 --port 8000
+        ports:
+        - name: http
+          containerPort: 8000
+        env:
+        - name: API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: crispasr-api-key
+              key: api-key
+        - name: OMP_NUM_THREADS
+          value: "12"
+        - name: OPENBLAS_NUM_THREADS
+          value: "1"
+        - name: MKL_NUM_THREADS
+          value: "1"
+        volumeMounts:
+        - name: models
+          mountPath: /opt/models
+          readOnly: true
+        - name: crispasr-state
+          mountPath: /opt/crispasr
+        - name: tmp-dir
+          mountPath: /tmp
+        - name: my-crispasr-omnivoice-config
+          mountPath: /app/config.py
+          subPath: My-CrispASR-OmniVoice-Config.py
+        - name: my-crispasr-omnivoice-webui
+          mountPath: /app/index.html
+          subPath: My-CrispASR-OmniVoice-WebUI.html
+        resources:
+          requests:
+            cpu: "4000m"
+            memory: "4Gi"
+          limits:
+            cpu: "16000m"
+            memory: "16Gi"
+        startupProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 120
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 15
+          periodSeconds: 30
+          timeoutSeconds: 5
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 5
+      volumes:
+      - name: models
+        hostPath:
+          path: /opt/models
+          type: DirectoryOrCreate
+      - name: crispasr-state
+        hostPath:
+          path: /opt/crispasr
+          type: DirectoryOrCreate
+      - name: tmp-dir
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Gi
+      - name: my-crispasr-omnivoice-config
+        configMap:
+          name: my-crispasr-omnivoice-config
+      - name: my-crispasr-omnivoice-webui
+        configMap:
+          name: my-crispasr-omnivoice-webui

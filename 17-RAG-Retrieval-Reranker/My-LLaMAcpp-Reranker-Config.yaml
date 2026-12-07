@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-llamacpp-reranker-config
+  namespace: llamacpp-rocm
+data:
+  models-preset.ini: |
+    version = 1
+
+    [*]
+    reranking = true
+    pooling = rank
+    flash-attn = on
+    threads = 4
+    parallel = 2
+    cont-batching = true
+    batch-size = 4096
+    ubatch-size = 2048
+    ctx-size = 16384
+    cache-type-k = q8_0
+    cache-type-v = q8_0
+    metrics = true
+
+    [Qwen3-Reranker-0.6B (Q8_0)]
+    model = /opt/models/ggml-org__Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
+    alias = reranker
+    load-on-startup = true

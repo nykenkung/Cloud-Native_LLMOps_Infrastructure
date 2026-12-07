@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-open-webui-cm
+  namespace: open-webui
+data:
+  OPENAI_API_BASE_URLS: "http://litellm-svc.litellm.svc:4000/v1"
+  WEBUI_NAME: "CISC4900 Cloud-Native Scalable AI Infra"
+  WEBUI_URL: "https://chat.kung.nyc"
+  ENABLE_SIGNUP: "true"
+  DEFAULT_USER_ROLE: "admin"
+  ENABLE_OLLAMA_API: "false"
+  JWT_EXPIRES_IN: "7d"
+  ENABLE_MODEL_FILTER: "false"
+  VECTOR_DB: "pgvector"
+  ENABLE_RAG_HYBRID_SEARCH: "true"
+  RAG_TOP_K: "5"
+  RAG_RELEVANCE_THRESHOLD: "0.2"
+  ENABLE_RAG_RERANKING: "true"
+  RAG_RERANKING_ENGINE: "external"
+  RAG_RERANKING_MODEL: "qwen3-reranker-0.6b-q8_0.gguf"
+  RAG_EXTERNAL_RERANKER_URL: "http://llamacpp-reranker-svc.llamacpp-rocm.svc:8081/v1/rerank"
+  RAG_EXTERNAL_RERANKER_TIMEOUT: "30"
+  # --- Web Search: SearXNG + Crawl4AI (20-SearXNG-Crawl4AI) ---
+  ENABLE_RAG_WEB_SEARCH: "true"
+  RAG_WEB_SEARCH_ENGINE: "searxng"
+  SEARXNG_QUERY_URL: "http://searxng-svc.searxng.svc:8080/search?q=<query>"
+  # --- Audio: CrispASR (21-CrispASR-Audio TTS: Kokoro-ONNX + STT: Qwen3-ASR) ---
+  # AUDIO_STT_OPENAI_API_KEY & AUDIO_TTS_OPENAI_API_KEY are securely injected via ESO from my-open-webui-secret
+  AUDIO_STT_ENGINE: "openai"
+  AUDIO_STT_MODEL: "cstr/qwen3-asr-0.6b-GGUF"
+  AUDIO_STT_OPENAI_API_BASE_URL: "http://crispasr-svc.crispasr.svc:8000/v1"
+  AUDIO_TTS_ENGINE: "openai"
+  AUDIO_TTS_MODEL: "thewh1teagle/kokoro-onnx"
+  AUDIO_TTS_OPENAI_API_BASE_URL: "http://crispasr-svc.crispasr.svc:8000/v1"
+  AUDIO_TTS_VOICE: "af_heart"

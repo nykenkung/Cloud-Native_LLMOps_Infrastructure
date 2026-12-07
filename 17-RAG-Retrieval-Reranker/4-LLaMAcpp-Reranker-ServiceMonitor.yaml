@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: llamacpp-reranker-monitor
+  namespace: llamacpp-rocm
+  labels:
+    release: lgtm-prometheus
+spec:
+  selector:
+    matchLabels:
+      app: llamacpp-reranker
+  namespaceSelector:
+    matchNames:
+      - llamacpp-rocm
+  endpoints:
+  - port: http
+    path: /metrics
+    params:
+      model:
+        - reranker
+    interval: 15s
+    scrapeTimeout: 10s

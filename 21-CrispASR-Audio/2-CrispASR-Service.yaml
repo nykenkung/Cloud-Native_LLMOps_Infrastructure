@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: crispasr-svc
+  namespace: crispasr
+  labels:
+    app: crispasr
+spec:
+  type: ClusterIP
+  selector:
+    app: crispasr
+  ports:
+  - name: http
+    port: 8000
+    targetPort: http

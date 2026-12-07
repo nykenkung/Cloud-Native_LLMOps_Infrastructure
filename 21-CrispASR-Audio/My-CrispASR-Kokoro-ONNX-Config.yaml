@@ -1,0 +1,654 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-crispasr-kokoro-onnx-config
+  namespace: crispasr
+data:
+  My-CrispASR-Kokoro-ONNX-Config.py: |
+    import asyncio
+    import concurrent.futures
+    from contextlib import asynccontextmanager
+    import logging
+    import os
+    from pathlib import Path
+    import subprocess
+    import threading
+    import time
+    from typing import Any, Iterator, Optional
+
+    import numpy as np
+    from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+    from pydantic import BaseModel
+
+    try:
+        import rules as tts_rules
+    except ImportError:
+        tts_rules = None
+
+    # =============================================================================
+    # 1. CONFIGURATION & ENVIRONMENT VARIABLES
+    # =============================================================================
+
+    # Shared Core Settings
+    # (Production): strong random secret from cluster secret. (Development): simple local token.
+    API_KEY = os.getenv("API_KEY", "").strip()
+    # (Production): "true" when fronted by Cloudflare Access. (Development): "false" to enforce strict Bearer auth.
+    ALLOW_SAME_ORIGIN_NO_AUTH = os.getenv("ALLOW_SAME_ORIGIN_NO_AUTH", "true").lower() in ("1", "true", "yes")
+    # (Production): "https://audio.kung.nyc". (Development): "*".
+    CORS_ALLOW_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOW_ORIGINS", "*").split(",") if o.strip()]
+    # (Production): "INFO". (Development): "DEBUG".
+    LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+    # Path to static WebUI HTML cached in RAM at startup.
+    WEBUI_HTML_PATH = os.getenv("WEBUI_HTML_PATH", "/app/index.html")
+
+    # TTS Settings (Kokoro-ONNX via CrispASR)
+    TTS_ENGINE_NAME = os.getenv("TTS_ENGINE_NAME", "Kokoro-ONNX")
+    TTS_MODEL_ID = os.getenv("TTS_MODEL_ID", "thewh1teagle/kokoro-onnx")
+    KOKORO_ONNX_DIR = os.getenv("KOKORO_ONNX_DIR", "/opt/models/thewh1teagle__kokoro-onnx")
+    KOKORO_ONNX_MODEL = os.getenv("KOKORO_ONNX_MODEL", "kokoro-v1.0.onnx")
+    KOKORO_ONNX_VOICES = os.getenv("KOKORO_ONNX_VOICES", "voices-v1.0.bin")
+    DEFAULT_VOICE = os.getenv("DEFAULT_VOICE", "af_heart")
+    # Prod: "8" (optimal for 16-core CPU). For Testing: "4"
+    TTS_THREADS = int(os.getenv("TTS_THREADS", "8"))
+
+    # Audio Encoding Bitrates
+    # (Production): "192k" for MP3/AAC and "96k" for OPUS. (Development): "64k"
+    MP3_BITRATE = os.getenv("MP3_BITRATE", "192k")
+    OPUS_BITRATE = os.getenv("OPUS_BITRATE", "96k")
+    AAC_BITRATE = os.getenv("AAC_BITRATE", "192k")
+
+    # STT Settings (Qwen3-ASR via CrispASR)
+    STT_ENGINE_NAME = os.getenv("STT_ENGINE_NAME", "Qwen3-ASR")
+    STT_MODEL_ID = os.getenv("STT_MODEL_ID", "cstr/qwen3-asr-0.6b-GGUF")
+    STT_MODEL_DIR = os.getenv("STT_MODEL_DIR", "/opt/models/cstr__qwen3-asr-0.6b-GGUF")
+    STT_MODEL_FILE = os.getenv("STT_MODEL_FILE", "qwen3-asr-0.6b-q4_k-imatrix.gguf")
+    # Prod: "12" (16-core CPU). Test: "4".
+    STT_THREADS = int(os.getenv("STT_THREADS", os.getenv("OMP_NUM_THREADS", "12")))
+
+    logging.basicConfig(
+        level=getattr(logging, LOG_LEVEL, logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
+    log = logging.getLogger("audio-api")
+
+    # =============================================================================
+    # 2. CORE APPLICATION, AUTH & SHARED LIFECYCLE
+    # =============================================================================
+
+    INDEX_HTML_CACHE: str = "<h1>WebUI HTML not mounted</h1>"
+    models_initialized: bool = False
+
+    def _load_webui_html() -> None:
+        """Read WebUI HTML into RAM once at startup to avoid disk I/O per request."""
+        global INDEX_HTML_CACHE
+        path = Path(WEBUI_HTML_PATH)
+        if path.is_file():
+            INDEX_HTML_CACHE = path.read_text(encoding="utf-8")
+            log.info(f"Cached WebUI HTML ({len(INDEX_HTML_CACHE)} bytes) from {WEBUI_HTML_PATH}")
+        else:
+            log.warning(f"WebUI HTML not found at {WEBUI_HTML_PATH}")
+
+    def load_models() -> None:
+        """Load STT and TTS engines concurrently on startup."""
+        global models_initialized
+        log.info(f"Starting concurrent model load (STT_THREADS={STT_THREADS}, TTS_THREADS={TTS_THREADS})")
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                f_stt = pool.submit(_load_stt)
+                f_tts = pool.submit(_load_tts)
+                f_stt.result()
+                f_tts.result()
+        finally:
+            models_initialized = True
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        _load_webui_html()
+        task = asyncio.create_task(asyncio.to_thread(load_models))
+        yield
+        if not task.done():
+            task.cancel()
+
+    app = FastAPI(title="Audio API", version="1", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ALLOW_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    def verify_auth(request: Request, authorization: Optional[str] = Header(None)) -> None:
+        """Validate Bearer API key, with optional bypass for same-origin browser requests."""
+        if authorization and authorization.startswith("Bearer "):
+            token = authorization.split(" ", 1)[1].strip()
+            if API_KEY and token == API_KEY:
+                return
+            raise HTTPException(status_code=401, detail="Invalid Bearer API key")
+
+        if ALLOW_SAME_ORIGIN_NO_AUTH and (
+            request.headers.get("sec-fetch-site") == "same-origin"
+            or request.headers.get("cf-access-authenticated-user-email")
+        ):
+            return
+
+        if not API_KEY:
+            raise HTTPException(status_code=500, detail="Server API_KEY is not configured")
+        raise HTTPException(status_code=401, detail="Missing Bearer API key")
+
+    @app.get("/", response_class=HTMLResponse)
+    async def webui_index():
+        """Serve cached WebUI HTML."""
+        return HTMLResponse(content=INDEX_HTML_CACHE)
+
+    @app.get("/health")
+    async def health():
+        """Return engine health, thread config, and loaded model status."""
+        return {
+            "status": "ok",
+            "tts_engine": TTS_ENGINE_NAME,
+            "stt_engine": STT_ENGINE_NAME,
+            "tts_threads": TTS_THREADS,
+            "stt_threads": STT_THREADS,
+            "mp3_bitrate": MP3_BITRATE,
+            "tts_model": TTS_MODEL_ID if tts_engine is not None else ("failed" if tts_load_error else "loading"),
+            "stt_model": STT_MODEL_ID if stt_engine is not None else ("failed" if stt_load_error else "loading"),
+            "tts_error": tts_load_error,
+            "stt_error": stt_load_error,
+            "misaki_zh": zh_g2p is not None,
+            "misaki_ja": ja_g2p is not None,
+            "misaki_zh_error": misaki_zh_error,
+            "misaki_ja_error": misaki_ja_error,
+            "voices_loaded": len(available_voices),
+            "rules_loaded": tts_rules is not None,
+            "rules_status": tts_rules.get_rules_status() if tts_rules is not None else None,
+        }
+
+    @app.get("/ready")
+    async def ready():
+        """Readiness probe requiring both TTS and STT engines to be initialized."""
+        if not models_initialized or tts_engine is None or stt_engine is None:
+            raise HTTPException(
+                status_code=503,
+                detail={"message": "Models are not ready", "tts_error": tts_load_error, "stt_error": stt_load_error},
+            )
+        return {"status": "ready"}
+
+    @app.get("/v1/models", dependencies=[Depends(verify_auth)])
+    @app.get("/v1/audio/models", dependencies=[Depends(verify_auth)])
+    async def list_models():
+        """Standard OpenAI model listing endpoint."""
+        now = int(time.time())
+        return {
+            "object": "list",
+            "data": [
+                {"id": TTS_MODEL_ID, "object": "model", "created": now, "owned_by": "thewh1teagle", "task": "text-to-speech", "voices": VOICES_CATALOG},
+                {"id": STT_MODEL_ID, "object": "model", "created": now, "owned_by": "cstr", "task": "automatic-speech-recognition"},
+            ],
+        }
+
+    # =============================================================================
+    # 3. TTS SECTION: Kokoro-ONNX (Model Loader, Streaming Synthesis & Speech API)
+    # =============================================================================
+
+    tts_lock = threading.Lock()
+    tts_engine: Any = None
+    zh_g2p: Any = None
+    ja_g2p: Any = None
+    available_voices: set[str] = set()
+    tts_load_error: Optional[str] = None
+    misaki_zh_error: Optional[str] = None
+    misaki_ja_error: Optional[str] = None
+
+    VOICES_CATALOG = [
+        # American English (en-us)
+        {"id": "af_heart", "name": "American English Female (Heart)", "gender": "female", "language": "en-us"},
+        {"id": "af_alloy", "name": "American English Female (Alloy)", "gender": "female", "language": "en-us"},
+        {"id": "af_aoede", "name": "American English Female (Aoede)", "gender": "female", "language": "en-us"},
+        {"id": "af_bella", "name": "American English Female (Bella)", "gender": "female", "language": "en-us"},
+        {"id": "af_jessica", "name": "American English Female (Jessica)", "gender": "female", "language": "en-us"},
+        {"id": "af_kore", "name": "American English Female (Kore)", "gender": "female", "language": "en-us"},
+        {"id": "af_nicole", "name": "American English Female (Nicole)", "gender": "female", "language": "en-us"},
+        {"id": "af_nova", "name": "American English Female (Nova)", "gender": "female", "language": "en-us"},
+        {"id": "af_river", "name": "American English Female (River)", "gender": "female", "language": "en-us"},
+        {"id": "af_sarah", "name": "American English Female (Sarah)", "gender": "female", "language": "en-us"},
+        {"id": "af_sky", "name": "American English Female (Sky)", "gender": "female", "language": "en-us"},
+        {"id": "am_adam", "name": "American English Male (Adam)", "gender": "male", "language": "en-us"},
+        {"id": "am_echo", "name": "American English Male (Echo)", "gender": "male", "language": "en-us"},
+        {"id": "am_eric", "name": "American English Male (Eric)", "gender": "male", "language": "en-us"},
+        {"id": "am_fenrir", "name": "American English Male (Fenrir)", "gender": "male", "language": "en-us"},
+        {"id": "am_liam", "name": "American English Male (Liam)", "gender": "male", "language": "en-us"},
+        {"id": "am_michael", "name": "American English Male (Michael)", "gender": "male", "language": "en-us"},
+        {"id": "am_onyx", "name": "American English Male (Onyx)", "gender": "male", "language": "en-us"},
+        {"id": "am_puck", "name": "American English Male (Puck)", "gender": "male", "language": "en-us"},
+        {"id": "am_santa", "name": "American English Male (Santa)", "gender": "male", "language": "en-us"},
+        # British English (en-gb)
+        {"id": "bf_alice", "name": "British English Female (Alice)", "gender": "female", "language": "en-gb"},
+        {"id": "bf_emma", "name": "British English Female (Emma)", "gender": "female", "language": "en-gb"},
+        {"id": "bf_isabella", "name": "British English Female (Isabella)", "gender": "female", "language": "en-gb"},
+        {"id": "bf_lily", "name": "British English Female (Lily)", "gender": "female", "language": "en-gb"},
+        {"id": "bm_daniel", "name": "British English Male (Daniel)", "gender": "male", "language": "en-gb"},
+        {"id": "bm_fable", "name": "British English Male (Fable)", "gender": "male", "language": "en-gb"},
+        {"id": "bm_george", "name": "British English Male (George)", "gender": "male", "language": "en-gb"},
+        {"id": "bm_lewis", "name": "British English Male (Lewis)", "gender": "male", "language": "en-gb"},
+        # Spanish (es)
+        {"id": "ef_dora", "name": "Spanish Female (Dora)", "gender": "female", "language": "es"},
+        {"id": "em_alex", "name": "Spanish Male (Alex)", "gender": "male", "language": "es"},
+        {"id": "em_santa", "name": "Spanish Male (Santa)", "gender": "male", "language": "es"},
+        # French (fr-fr)
+        {"id": "ff_siwis", "name": "French Female (Siwis)", "gender": "female", "language": "fr-fr"},
+        # Hindi (hi)
+        {"id": "hf_alpha", "name": "Hindi Female (Alpha)", "gender": "female", "language": "hi"},
+        {"id": "hf_beta", "name": "Hindi Female (Beta)", "gender": "female", "language": "hi"},
+        {"id": "hm_omega", "name": "Hindi Male (Omega)", "gender": "male", "language": "hi"},
+        {"id": "hm_psi", "name": "Hindi Male (Psi)", "gender": "male", "language": "hi"},
+        # Italian (it)
+        {"id": "if_sara", "name": "Italian Female (Sara)", "gender": "female", "language": "it"},
+        {"id": "im_nicola", "name": "Italian Male (Nicola)", "gender": "male", "language": "it"},
+        # Japanese (ja)
+        {"id": "jf_alpha", "name": "Japanese Female (Alpha)", "gender": "female", "language": "ja"},
+        {"id": "jf_gongitsune", "name": "Japanese Female (Gongitsune)", "gender": "female", "language": "ja"},
+        {"id": "jf_nezumi", "name": "Japanese Female (Nezumi)", "gender": "female", "language": "ja"},
+        {"id": "jf_tebukuro", "name": "Japanese Female (Tebukuro)", "gender": "female", "language": "ja"},
+        {"id": "jm_kumo", "name": "Japanese Male (Kumo)", "gender": "male", "language": "ja"},
+        # Brazilian Portuguese (pt-br)
+        {"id": "pf_dora", "name": "Portuguese Female (Dora)", "gender": "female", "language": "pt-br"},
+        {"id": "pm_alex", "name": "Portuguese Male (Alex)", "gender": "male", "language": "pt-br"},
+        {"id": "pm_santa", "name": "Portuguese Male (Santa)", "gender": "male", "language": "pt-br"},
+        # Mandarin Chinese (cmn)
+        {"id": "zf_xiaobei", "name": "Mandarin Female (Xiaobei)", "gender": "female", "language": "cmn"},
+        {"id": "zf_xiaoni", "name": "Mandarin Female (Xiaoni)", "gender": "female", "language": "cmn"},
+        {"id": "zf_xiaoxiao", "name": "Mandarin Female (Xiaoxiao)", "gender": "female", "language": "cmn"},
+        {"id": "zf_xiaoyi", "name": "Mandarin Female (Xiaoyi)", "gender": "female", "language": "cmn"},
+        {"id": "zm_yunjian", "name": "Mandarin Male (Yunjian)", "gender": "male", "language": "cmn"},
+        {"id": "zm_yunxi", "name": "Mandarin Male (Yunxi)", "gender": "male", "language": "cmn"},
+        {"id": "zm_yunxia", "name": "Mandarin Male (Yunxia)", "gender": "male", "language": "cmn"},
+        {"id": "zm_yunyang", "name": "Mandarin Male (Yunyang)", "gender": "male", "language": "cmn"},
+    ]
+
+    # Standard OpenAI voice name aliases mapped to TTS voice IDs
+    VOICE_ALIAS_MAP = {
+        "alloy": "af_alloy",
+        "nova": "af_nova",
+        "onyx": "am_onyx",
+        "shimmer": "af_bella",
+        "echo": "am_echo",
+        "fable": "bm_fable",
+    }
+
+    VOICE_LANG_MAP = {v["id"]: v["language"] for v in VOICES_CATALOG}
+
+    TTS_MEDIA_TYPES = {
+        "mp3": "audio/mpeg",
+        "opus": "audio/ogg",
+        "aac": "audio/aac",
+        "flac": "audio/flac",
+        "wav": "audio/wav",
+        "pcm": "audio/pcm",
+    }
+
+    class SpeechRequest(BaseModel):
+        """Standard OpenAI /v1/audio/speech request schema."""
+        model: str = TTS_MODEL_ID
+        input: str
+        voice: str = DEFAULT_VOICE
+        response_format: str = "mp3"
+        speed: float = 1.0
+
+    def _load_tts() -> None:
+        """Initialize TTS runtime session and Misaki ZH/JA G2P frontends."""
+        global tts_engine, zh_g2p, ja_g2p, available_voices, tts_load_error, misaki_zh_error, misaki_ja_error
+        try:
+            import onnxruntime as ort
+            from kokoro_onnx import Kokoro
+
+            model_path = os.path.join(KOKORO_ONNX_DIR, KOKORO_ONNX_MODEL)
+            voices_path = os.path.join(KOKORO_ONNX_DIR, KOKORO_ONNX_VOICES)
+            if not os.path.exists(model_path):
+                raise FileNotFoundError(f"TTS model not found at {model_path}")
+            if not os.path.exists(voices_path):
+                raise FileNotFoundError(f"TTS voices file not found at {voices_path}")
+
+            t0 = time.perf_counter()
+            sess_opts = ort.SessionOptions()
+            sess_opts.intra_op_num_threads = TTS_THREADS
+            sess_opts.inter_op_num_threads = 1
+            sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+            ort_sess = ort.InferenceSession(model_path, sess_options=sess_opts, providers=["CPUExecutionProvider"])
+            eng = Kokoro.from_session(ort_sess, voices_path)
+            available_voices = set(eng.get_voices())
+
+            # Load Misaki ZH G2P independently.
+            try:
+                from misaki import zh as misaki_zh
+                zh_g2p = misaki_zh.ZHG2P()
+                misaki_zh_error = None
+            except Exception as exc:
+                zh_g2p = None
+                misaki_zh_error = f"{type(exc).__name__}: {exc}"
+                log.exception("Failed to initialize Misaki ZH G2P")
+
+            # Load Misaki JA G2P independently (backed by full UniDic and pyopenjtalk).
+            try:
+                from misaki import ja as misaki_ja
+                ja_g2p = misaki_ja.JAG2P()
+                misaki_ja_error = None
+            except Exception as exc:
+                ja_g2p = None
+                misaki_ja_error = f"{type(exc).__name__}: {exc}"
+                log.exception("Failed to initialize Misaki JA G2P")
+
+            _, sr = eng.create("Ready.", voice=DEFAULT_VOICE, speed=1.0, lang="en-us")
+            tts_engine = eng
+            tts_load_error = None
+            log.info(
+                f"Loaded {TTS_ENGINE_NAME} (CPU, threads={TTS_THREADS}, mp3={MP3_BITRATE}) in {time.perf_counter() - t0:.2f}s, "
+                f"sr={sr}, voices={len(available_voices)}, misaki_zh={zh_g2p is not None}, misaki_ja={ja_g2p is not None}"
+            )
+        except Exception as exc:
+            tts_load_error = f"{type(exc).__name__}: {exc}"
+            log.exception(f"Failed to load {TTS_ENGINE_NAME} TTS engine")
+
+    def _phonemize_with_misaki(g2p_engine: Any, text: str) -> Optional[str]:
+        """Convert text to IPA phonemes using a Misaki G2P engine."""
+        if g2p_engine is None:
+            return None
+        try:
+            out = g2p_engine(text)
+            phonemes = out[0] if isinstance(out, tuple) else out
+            if isinstance(phonemes, str) and phonemes.strip():
+                return phonemes.strip()
+        except Exception as exc:
+            log.warning(f"Misaki G2P failed for text '{text[:30]}...': {exc}")
+        return None
+
+    def _synthesize_chunk(chunk: str, voice_id: str, lang_code: str, speed: float) -> tuple[np.ndarray, int]:
+        """Synthesize a single text chunk under lock using rules or native G2P."""
+        clamped_speed = max(0.5, min(2.0, float(speed or 1.0)))
+        if not chunk:
+            return np.zeros(0, dtype=np.float32), 24000
+
+        phonemes: Optional[str] = None
+        fallback_text = chunk
+
+        if tts_rules is not None and tts_rules.RULES_ENABLED:
+            phonemes, fallback_text = tts_rules.phonemize_segment(
+                chunk, lang_code, tts_engine, zh_g2p, ja_g2p, _phonemize_with_misaki
+            )
+        elif lang_code == "cmn" and zh_g2p is not None:
+            phonemes = _phonemize_with_misaki(zh_g2p, chunk)
+        elif lang_code == "ja" and ja_g2p is not None:
+            phonemes = _phonemize_with_misaki(ja_g2p, chunk)
+
+        with tts_lock:
+            if phonemes:
+                samples, sr = tts_engine.create(phonemes, voice=voice_id, speed=clamped_speed, is_phonemes=True)
+            else:
+                samples, sr = tts_engine.create(fallback_text, voice=voice_id, speed=clamped_speed, lang=lang_code)
+
+        return np.asarray(samples, dtype=np.float32).reshape(-1), int(sr or 24000)
+
+    def iter_synthesized_pcm(text: str, voice: str, speed: float) -> Iterator[tuple[np.ndarray, int]]:
+        """Yield synthesized float32 PCM arrays segment by segment."""
+        if tts_engine is None:
+            msg = f"{TTS_ENGINE_NAME} failed to load: {tts_load_error}" if tts_load_error else f"{TTS_ENGINE_NAME} is still loading"
+            raise HTTPException(status_code=503, detail=msg)
+
+        raw_voice = (voice or DEFAULT_VOICE).strip()
+        base_voice = VOICE_ALIAS_MAP.get(raw_voice, raw_voice)
+        if available_voices and base_voice not in available_voices:
+            base_voice = DEFAULT_VOICE if DEFAULT_VOICE in available_voices else next(iter(available_voices))
+        base_lang = VOICE_LANG_MAP.get(base_voice, "en-us")
+
+        if tts_rules is not None and tts_rules.RULES_ENABLED:
+            segments = tts_rules.build_speech_segments(text, base_lang=base_lang)
+            for idx, seg in enumerate(segments):
+                voice_id, lang_code = tts_rules.resolve_segment_voice(
+                    seg.lang, base_voice, base_lang, available_voices
+                )
+                samples, sr = _synthesize_chunk(seg.text, voice_id, lang_code, speed)
+                if samples.size > 0:
+                    yield samples, sr
+                    if idx < len(segments) - 1 and seg.pause_after > 0:
+                        yield np.zeros(int(sr * seg.pause_after), dtype=np.float32), sr
+            return
+
+        raw = text.strip()
+        if raw:
+            samples, sr = _synthesize_chunk(raw, base_voice, base_lang, speed)
+            if samples.size > 0:
+                yield samples, sr
+
+    def stream_encoded_audio(text: str, voice: str, speed: float, fmt: str) -> Iterator[bytes]:
+        """Stream encoded audio bytes via ffmpeg pipe for low time-to-first-audio."""
+        fmt = (fmt or "mp3").lower().strip()
+        pcm_iter = iter_synthesized_pcm(text, voice=voice, speed=speed)
+
+        try:
+            first_samples, sr = next(pcm_iter)
+        except StopIteration:
+            return
+
+        if fmt == "pcm":
+            yield (np.clip(first_samples, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+            for samples, _ in pcm_iter:
+                yield (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+            return
+
+        ffmpeg_out_args = {
+            "mp3": ["-c:a", "libmp3lame", "-b:a", MP3_BITRATE, "-f", "mp3"],
+            "opus": ["-c:a", "libopus", "-b:a", OPUS_BITRATE, "-f", "ogg"],
+            "aac": ["-c:a", "aac", "-b:a", AAC_BITRATE, "-f", "adts"],
+            "flac": ["-c:a", "flac", "-f", "flac"],
+            "wav": ["-c:a", "pcm_s16le", "-f", "wav"],
+        }
+        cmd = [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "pipe:0",
+            "-flush_packets", "1",
+        ] + ffmpeg_out_args.get(fmt, ffmpeg_out_args["mp3"]) + ["pipe:1"]
+
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        writer_error: list[BaseException] = []
+
+        def _feed_ffmpeg() -> None:
+            try:
+                assert proc.stdin is not None
+                proc.stdin.write(first_samples.astype(np.float32, copy=False).tobytes())
+                proc.stdin.flush()
+                for samples, _ in pcm_iter:
+                    proc.stdin.write(samples.astype(np.float32, copy=False).tobytes())
+                    proc.stdin.flush()
+            except BrokenPipeError:
+                pass
+            except BaseException as exc:
+                writer_error.append(exc)
+            finally:
+                if proc.stdin:
+                    try:
+                        proc.stdin.close()
+                    except Exception:
+                        pass
+
+        writer_thread = threading.Thread(target=_feed_ffmpeg, daemon=True)
+        writer_thread.start()
+
+        try:
+            assert proc.stdout is not None
+            while True:
+                data = proc.stdout.read(4096)
+                if not data:
+                    break
+                yield data
+        finally:
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.poll() is None:
+                proc.terminate()
+            writer_thread.join(timeout=3.0)
+            try:
+                proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            stderr_out = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
+            if proc.stderr:
+                proc.stderr.close()
+            if writer_error:
+                log.error(f"TTS stream writer error: {writer_error[0]}")
+            if proc.returncode not in (0, None, -15):
+                log.error(f"ffmpeg stream transcode ({fmt}) error: {stderr_out}")
+
+    @app.get("/v1/audio/voices", dependencies=[Depends(verify_auth)])
+    async def list_voices():
+        """Return available TTS voices."""
+        return {"object": "list", "voices": VOICES_CATALOG}
+
+    @app.post("/v1/audio/speech", dependencies=[Depends(verify_auth)])
+    async def create_speech(req: SpeechRequest):
+        """Standard OpenAI text-to-speech streaming endpoint."""
+        if not req.input.strip():
+            raise HTTPException(status_code=400, detail="input text must not be empty")
+        if tts_engine is None:
+            msg = f"{TTS_ENGINE_NAME} failed to load: {tts_load_error}" if tts_load_error else f"{TTS_ENGINE_NAME} is still loading"
+            raise HTTPException(status_code=503, detail=msg)
+
+        fmt = (req.response_format or "mp3").lower().strip()
+        return StreamingResponse(
+            stream_encoded_audio(req.input, req.voice, req.speed, fmt),
+            media_type=TTS_MEDIA_TYPES.get(fmt, "audio/mpeg"),
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    # =============================================================================
+    # 4. STT SECTION: Qwen3-ASR via CrispASR (Model Loader & Transcription API)
+    # =============================================================================
+
+    stt_lock = threading.Lock()
+    stt_engine: Any = None
+    stt_load_error: Optional[str] = None
+
+    def _load_stt() -> None:
+        """Initialize STT session via CrispASR on CPU."""
+        global stt_engine, stt_load_error
+        try:
+            import crispasr
+
+            stt_model_path = os.path.join(STT_MODEL_DIR, STT_MODEL_FILE)
+            if not os.path.exists(stt_model_path):
+                raise FileNotFoundError(f"STT model not found at {stt_model_path}")
+
+            t0 = time.perf_counter()
+            eng = crispasr.Session(
+                stt_model_path,
+                backend="qwen3",
+                n_threads=STT_THREADS,
+                use_gpu=False,
+                flash_attn=False,
+            )
+            eng.transcribe(np.zeros(8000, dtype=np.float32), sample_rate=16000)
+            stt_engine = eng
+            stt_load_error = None
+            log.info(f"Loaded {STT_ENGINE_NAME} (CPU, threads={STT_THREADS}): {stt_model_path} in {time.perf_counter() - t0:.2f}s")
+        except Exception as exc:
+            stt_load_error = f"{type(exc).__name__}: {exc}"
+            log.exception(f"Failed to load {STT_ENGINE_NAME} engine")
+
+    def _fmt_ts(seconds: float, sep: str) -> str:
+        """Format seconds into HH:MM:SS,mmm (SRT) or HH:MM:SS.mmm (VTT)."""
+        ms = max(0, int(round(seconds * 1000)))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}"
+
+    def _segments_to_subtitles(segments: list[dict[str, Any]], fallback_text: str, vtt: bool = False) -> str:
+        """Format transcription segments into SRT or WebVTT subtitle text."""
+        sep = "." if vtt else ","
+        header = "WEBVTT\n\n" if vtt else ""
+        if not segments:
+            if not fallback_text:
+                return header
+            cue = f"00:00:00{sep}000 --> 00:00:05{sep}000\n{fallback_text}\n"
+            return header + (cue if vtt else f"1\n{cue}")
+
+        lines: list[str] = []
+        for idx, seg in enumerate(segments, 1):
+            txt = str(seg.get("text", "")).strip()
+            if not txt:
+                continue
+            t0 = _fmt_ts(float(seg.get("start", 0.0)), sep)
+            t1 = _fmt_ts(float(seg.get("end", 0.0)), sep)
+            lines.append(f"{t0} --> {t1}\n{txt}\n" if vtt else f"{idx}\n{t0} --> {t1}\n{txt}\n")
+        return header + "\n".join(lines)
+
+    def transcribe_file_sync(raw_bytes: bytes, language: Optional[str]) -> tuple[str, list[dict[str, Any]], str]:
+        """Decode audio via ffmpeg to 16kHz mono float32 and transcribe using CrispASR."""
+        if stt_engine is None:
+            msg = f"{STT_ENGINE_NAME} failed to load: {stt_load_error}" if stt_load_error else f"{STT_ENGINE_NAME} is still loading"
+            raise HTTPException(status_code=503, detail=msg)
+
+        conv = subprocess.run(
+            ["ffmpeg", "-y", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "f32le", "pipe:1"],
+            input=raw_bytes,
+            capture_output=True,
+        )
+        if conv.returncode != 0 or not conv.stdout:
+            raise RuntimeError(f"ffmpeg audio decode failed: {conv.stderr.decode(errors='replace')}")
+
+        pcm_f32 = np.frombuffer(conv.stdout, dtype=np.float32)
+        lang = None if not language or language.lower() == "auto" else language
+
+        with stt_lock:
+            if lang:
+                stt_engine.set_source_language(lang)
+            segs_raw = stt_engine.transcribe(pcm_f32, sample_rate=16000)
+            det_lang = str(stt_engine.detected_language() or language or "auto")
+
+        segs = [
+            {
+                "id": i,
+                "start": float(getattr(s, "start", getattr(s, "t0", 0.0))),
+                "end": float(getattr(s, "end", getattr(s, "t1", 0.0))),
+                "text": str(getattr(s, "text", s)).strip(),
+            }
+            for i, s in enumerate(segs_raw or [])
+        ]
+        text = " ".join(s["text"] for s in segs if s["text"])
+        return text.strip(), segs, det_lang
+
+    @app.post("/v1/audio/transcriptions", dependencies=[Depends(verify_auth)])
+    @app.post("/v1/audio/translations", dependencies=[Depends(verify_auth)])
+    async def create_transcription(
+        file: UploadFile = File(...),
+        model: str = Form(STT_MODEL_ID),
+        language: Optional[str] = Form(None),
+        response_format: str = Form("json"),
+    ):
+        """Standard OpenAI audio transcription and translation endpoint."""
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Uploaded audio file is empty")
+
+        text, segs, det_lang = await asyncio.to_thread(transcribe_file_sync, raw, language)
+        fmt = response_format.lower().strip()
+
+        if fmt == "text":
+            return PlainTextResponse(text)
+        if fmt == "srt":
+            return PlainTextResponse(_segments_to_subtitles(segs, text, vtt=False))
+        if fmt == "vtt":
+            return PlainTextResponse(_segments_to_subtitles(segs, text, vtt=True))
+        if fmt == "verbose_json":
+            duration = segs[-1]["end"] if segs else 0.0
+            return JSONResponse({
+                "task": "transcribe",
+                "language": det_lang,
+                "duration": round(duration, 3),
+                "text": text,
+                "segments": segs,
+            })
+        return JSONResponse({"text": text})

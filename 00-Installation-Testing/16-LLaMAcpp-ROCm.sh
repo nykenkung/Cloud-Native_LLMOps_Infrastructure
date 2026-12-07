@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # ================================================================================
 #  [16] llama.cpp ROCm Inference Engine
-#  AMD ROCm GPU Acceleration, Model Decoupling & Server Metrics
+#  AMD ROCm GPU Acceleration, Neutral HostPath Mount & Model Decoupling
 #
-#  Usage: ./16-LLaMAcpp-ROCm.sh {-install|-test|-restart|-uninstall}
+#  Usage: ./16-LLaMAcpp-ROCm.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
 set -e
 
@@ -18,17 +19,34 @@ fi
 fail_exit() { echo -e "$1"; exit 1; }
 
 do_install() {
+  local already_installed=0
+  if kubectl get deploy -n llamacpp-rocm --no-headers 2>/dev/null | grep -q .; then
+    already_installed=1
+  fi
+
   kubectl apply -f "$HOME/16-LLaMAcpp-ROCm"
-  echo "=== [16 Installation Finished Successfully] ==="
+
+  if [ "$already_installed" -eq 1 ]; then
+    kubectl get externalsecret -n llamacpp-rocm --no-headers 2>/dev/null | awk '{print $1}' | while read -r name; do
+      if [ -n "$name" ]; then
+        kubectl annotate externalsecret "$name" -n llamacpp-rocm force-sync="$(date +%s)" --overwrite >/dev/null
+      fi
+    done
+    kubectl rollout restart deploy -n llamacpp-rocm 2>/dev/null || true
+    echo "=== [16 Re-apply & Rollout Restart Completed Successfully] ==="
+  else
+    echo "=== [16 Installation Finished Successfully] ==="
+  fi
 }
 
 do_test() {
-  LLAMA_PODS=$(kubectl get pods -n llamacpp-rocm --field-selector=status.phase=Running --no-headers 2>/dev/null | wc -l)
+  LLAMA_PODS=$(kubectl get pods -n llamacpp-rocm -l app=llamacpp-rocm --field-selector=status.phase=Running --no-headers 2>/dev/null | wc -l)
   if [ "$LLAMA_PODS" -gt 0 ]; then
-    echo "[OK] llama.cpp Running Pods: $LLAMA_PODS"
+    echo "[OK] llama.cpp ROCm Running Pods: $LLAMA_PODS"
   else
-    fail_exit "[FAIL] llama.cpp pods are not Running"
+    fail_exit "[FAIL] llama.cpp ROCm pods are not Running"
   fi
+
   LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
   if [ -z "$LLAMA_IP" ]; then
     fail_exit "[FAIL] llama.cpp service IP not found in namespace llamacpp-rocm"
@@ -37,34 +55,23 @@ do_test() {
   if echo "$LLAMA_HEALTH" | grep -q "ok\|status"; then
     echo "[OK] llama.cpp /health: $LLAMA_HEALTH"
   else
-    echo "[INFO/WAIT] llama.cpp /health: $LLAMA_HEALTH (waiting for model in /models)"
+    echo "[INFO/WAIT] llama.cpp /health: $LLAMA_HEALTH (waiting for model in /opt/models)"
   fi
   echo "=== [16 Verification Completed Successfully] ==="
 }
 
-do_restart() {
-  do_install
-  kubectl get externalsecret -n llamacpp-rocm --no-headers 2>/dev/null | awk '{print $1}' | while read -r name; do
-    [ -n "$name" ] && kubectl annotate externalsecret "$name" -n llamacpp-rocm force-sync="$(date +%s)" --overwrite >/dev/null 2>&1 || true
-  done
-  kubectl rollout restart deploy -n llamacpp-rocm 2>/dev/null || true
-  kubectl rollout restart sts -n llamacpp-rocm 2>/dev/null || true
-  echo "=== [16 Restart/Rollover Completed Successfully] ==="
+do_delete() {
+  kubectl delete ns llamacpp-rocm --ignore-not-found
+  kubectl delete -f "$HOME/16-LLaMAcpp-ROCm" --ignore-not-found
+  echo "=== [16 Deletion Completed Successfully] ==="
 }
 
-do_uninstall() {
-  [ -d "$HOME/16-LLaMAcpp-ROCm" ] && kubectl delete -f "$HOME/16-LLaMAcpp-ROCm" --ignore-not-found 2>/dev/null || true
-  kubectl delete ns llamacpp-rocm --ignore-not-found 2>/dev/null || true
-  echo "=== [16 Uninstallation Completed Successfully] ==="
-}
-
-case "$1" in
-  -install)   do_install ;;
-  -test)      do_test ;;
-  -restart)   do_restart ;;
-  -uninstall) do_uninstall ;;
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
   *)
-    echo "Usage: $0 {-install|-test|-restart|-uninstall}"
+    echo "Usage: $0 [-test|-delete]"
     exit 1
     ;;
 esac

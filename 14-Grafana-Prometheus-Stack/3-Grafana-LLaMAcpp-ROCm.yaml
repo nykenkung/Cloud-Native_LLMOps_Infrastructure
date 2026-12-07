@@ -16,13 +16,20 @@ data:
       "links": [],
       "panels": [
         {
-          "title": "LLM Request Status",
+          "title": "LLM Active Processing & Busy Slots",
           "type": "stat",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
           "targets": [
             {
-              "expr": "llamacpp_requests_processing{namespace=\"llamacpp-rocm\"}",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:requests_processing{namespace=\"llamacpp-rocm\"}",
               "legendFormat": "Processing"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:n_busy_slots_per_decode{namespace=\"llamacpp-rocm\"}",
+              "legendFormat": "Busy Slots"
             }
           ],
           "fieldConfig": {
@@ -30,65 +37,34 @@ data:
               "thresholds": {
                 "steps": [
                   { "color": "green", "value": null },
-                  { "color": "yellow", "value": 2 },
-                  { "color": "red", "value": 4 }
+                  { "color": "yellow", "value": 1 },
+                  { "color": "red", "value": 3 }
                 ]
               }
             }
           }
         },
         {
-          "title": "Request Latency (P50/P95/P99)",
-          "type": "timeseries",
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
-          "targets": [
-            {
-              "expr": "histogram_quantile(0.50, sum(rate(llamacpp_request_duration_seconds_bucket{namespace=\"llamacpp-rocm\"}[5m])) by (le))",
-              "legendFormat": "P50"
-            },
-            {
-              "expr": "histogram_quantile(0.95, sum(rate(llamacpp_request_duration_seconds_bucket{namespace=\"llamacpp-rocm\"}[5m])) by (le))",
-              "legendFormat": "P95"
-            },
-            {
-              "expr": "histogram_quantile(0.99, sum(rate(llamacpp_request_duration_seconds_bucket{namespace=\"llamacpp-rocm\"}[5m])) by (le))",
-              "legendFormat": "P99"
-            }
-          ]
-        },
-        {
-          "title": "Token Throughput (tok/s)",
-          "type": "timeseries",
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
-          "targets": [
-            {
-              "expr": "rate(llamacpp_prompt_tokens_total{namespace=\"llamacpp-rocm\"}[5m])",
-              "legendFormat": "Prompt tok/s"
-            },
-            {
-              "expr": "rate(llamacpp_tokens_predicted_total{namespace=\"llamacpp-rocm\"}[5m])",
-              "legendFormat": "Gen tok/s"
-            }
-          ]
-        },
-        {
-          "title": "KV Cache Usage Ratio",
+          "title": "MTP Speculative Acceptance Rate",
           "type": "gauge",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
           "targets": [
             {
-              "expr": "llamacpp_kv_cache_usage_ratio{namespace=\"llamacpp-rocm\"}",
-              "legendFormat": "KV Cache %"
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:spec_decode_num_accepted_tokens_total{namespace=\"llamacpp-rocm\"} / clamp_min(llamacpp:spec_decode_num_draft_tokens_total{namespace=\"llamacpp-rocm\"}, 1)",
+              "legendFormat": "MTP Accept %"
             }
           ],
           "fieldConfig": {
             "defaults": {
+              "min": 0,
               "max": 1,
               "thresholds": {
                 "steps": [
-                  { "color": "green", "value": null },
-                  { "color": "yellow", "value": 0.7 },
-                  { "color": "red", "value": 0.9 }
+                  { "color": "red", "value": null },
+                  { "color": "yellow", "value": 0.5 },
+                  { "color": "green", "value": 0.7 }
                 ]
               },
               "unit": "percentunit"
@@ -96,43 +72,132 @@ data:
           }
         },
         {
-          "title": "LiteLLM API Request Rate",
+          "title": "Total Generated & Prompt Tokens",
+          "type": "stat",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 4, "w": 12, "x": 12, "y": 0 },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:tokens_predicted_total{namespace=\"llamacpp-rocm\"}",
+              "legendFormat": "Generated Tokens"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:prompt_tokens_total{namespace=\"llamacpp-rocm\"}",
+              "legendFormat": "Prompt Tokens"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:prompt_tokens_cached_total{namespace=\"llamacpp-rocm\"}",
+              "legendFormat": "Cached Prompt Tokens"
+            }
+          ]
+        },
+        {
+          "title": "LiteLLM Request Latency (P50 / P95 / P99)",
           "type": "timeseries",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.50, sum(rate(litellm_llm_api_latency_metric_bucket{namespace=\"litellm\"}[5m])) by (le))",
+              "legendFormat": "P50 (s)"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.95, sum(rate(litellm_llm_api_latency_metric_bucket{namespace=\"litellm\"}[5m])) by (le))",
+              "legendFormat": "P95 (s)"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.99, sum(rate(litellm_llm_api_latency_metric_bucket{namespace=\"litellm\"}[5m])) by (le))",
+              "legendFormat": "P99 (s)"
+            }
+          ],
+          "fieldConfig": { "defaults": { "unit": "s" } }
+        },
+        {
+          "title": "llama.cpp Token Throughput (tok/s)",
+          "type": "timeseries",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:predicted_tokens_seconds{namespace=\"llamacpp-rocm\"}",
+              "legendFormat": "Eval Speed (tok/s)"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "llamacpp:prompt_tokens_seconds{namespace=\"llamacpp-rocm\"}",
+              "legendFormat": "Prefill Speed (tok/s)"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "rate(llamacpp:tokens_predicted_total{namespace=\"llamacpp-rocm\"}[2m])",
+              "legendFormat": "Gen Rate (2m avg tok/s)"
+            }
+          ]
+        },
+        {
+          "title": "LiteLLM API Requests (by Model)",
+          "type": "timeseries",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
           "targets": [
             {
-              "expr": "sum(rate(litellm_llm_api_latency_metric_count{namespace=\"litellm\"}[5m])) by (model)",
-              "legendFormat": "{{model}}"
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(litellm_proxy_total_requests_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Total - {{requested_model}}"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(rate(litellm_proxy_total_requests_metric_total{namespace=\"litellm\"}[5m])) by (requested_model)",
+              "legendFormat": "Req/s - {{requested_model}}"
             }
           ]
         },
         {
-          "title": "LiteLLM Token Usage",
+          "title": "LiteLLM Cumulative Tokens",
           "type": "timeseries",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
           "targets": [
             {
-              "expr": "sum(increase(litellm_input_tokens_total{namespace=\"litellm\"}[1h])) by (model)",
-              "legendFormat": "Input - {{model}}"
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(litellm_input_tokens_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Input - {{requested_model}}"
             },
             {
-              "expr": "sum(increase(litellm_output_tokens_total{namespace=\"litellm\"}[1h])) by (model)",
-              "legendFormat": "Output - {{model}}"
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(litellm_output_tokens_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Output - {{requested_model}}"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(litellm_output_reasoning_tokens_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Reasoning - {{requested_model}}"
             }
           ]
         },
         {
-          "title": "Pod Memory Usage (GB)",
+          "title": "AI Stack Pod Memory Usage (GB)",
           "type": "timeseries",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 24, "x": 0, "y": 20 },
           "targets": [
             {
-              "expr": "container_memory_working_set_bytes{namespace=~\"llamacpp-rocm|litellm|open-webui\", container!=\"\"} / 1024 / 1024 / 1024",
-              "legendFormat": "{{namespace}}/{{pod}} RAM (GB)"
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "container_memory_working_set_bytes{namespace=~\"llamacpp-rocm|litellm|open-webui|speaches|searxng\", container!=\"\", image!=\"\"} / 1024 / 1024 / 1024",
+              "legendFormat": "{{namespace}}/{{pod}} ({{container}})"
             }
-          ]
+          ],
+          "fieldConfig": { "defaults": { "unit": "decgbytes" } }
         }
       ],
+      "refresh": "15s",
       "schemaVersion": 39,
       "tags": ["llm", "llamacpp", "rocm", "cisc4900"],
       "templating": { "list": [] },
