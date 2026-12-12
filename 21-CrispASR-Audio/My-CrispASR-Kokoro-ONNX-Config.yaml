@@ -46,8 +46,8 @@ data:
     # TTS Settings (Kokoro-ONNX via CrispASR)
     TTS_ENGINE_NAME = os.getenv("TTS_ENGINE_NAME", "Kokoro-ONNX")
     TTS_MODEL_ID = os.getenv("TTS_MODEL_ID", "thewh1teagle/kokoro-onnx")
-    KOKORO_ONNX_DIR = os.getenv("KOKORO_ONNX_DIR", "/opt/models/thewh1teagle__kokoro-onnx")
-    KOKORO_ONNX_MODEL = os.getenv("KOKORO_ONNX_MODEL", "kokoro-v1.0.onnx")
+    TTS_MODEL_DIR = os.getenv("TTS_MODEL_DIR", "/opt/models/thewh1teagle__kokoro-onnx")
+    TTS_MODEL_FILE = os.getenv("TTS_MODEL_FILE", "kokoro-v1.0.onnx")
     KOKORO_ONNX_VOICES = os.getenv("KOKORO_ONNX_VOICES", "voices-v1.0.bin")
     DEFAULT_VOICE = os.getenv("DEFAULT_VOICE", "af_heart")
     # Prod: "8" (optimal for 16-core CPU). For Testing: "4"
@@ -304,8 +304,8 @@ data:
             import onnxruntime as ort
             from kokoro_onnx import Kokoro
 
-            model_path = os.path.join(KOKORO_ONNX_DIR, KOKORO_ONNX_MODEL)
-            voices_path = os.path.join(KOKORO_ONNX_DIR, KOKORO_ONNX_VOICES)
+            model_path = os.path.join(TTS_MODEL_DIR, TTS_MODEL_FILE)
+            voices_path = os.path.join(TTS_MODEL_DIR, KOKORO_ONNX_VOICES)
             if not os.path.exists(model_path):
                 raise FileNotFoundError(f"TTS model not found at {model_path}")
             if not os.path.exists(voices_path):

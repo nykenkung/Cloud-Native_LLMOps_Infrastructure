@@ -79,16 +79,25 @@ def parse_openwebui():
     return {
         "api": get("OPENAI_API_BASE_URLS"),
         "rerank": get("RAG_RERANKING_MODEL"),
+        "rerank_url": get("RAG_EXTERNAL_RERANKER_URL"),
         "tts": get("AUDIO_TTS_MODEL"),
+        "tts_url": get("AUDIO_TTS_OPENAI_API_BASE_URL"),
         "stt": get("AUDIO_STT_MODEL"),
+        "stt_url": get("AUDIO_STT_OPENAI_API_BASE_URL"),
     }
 
 def parse_crispasr():
     raw = read_f(CFG["crispasr"])
     get = lambda k: (re.search(rf'{k}\s*=\s*os\.getenv\("{k}",\s*"([^"]+)"\)', raw) or [None, ""])[1]
     return {
-        "tts_id": get("TTS_MODEL_ID"), "tts_dir": get("KOKORO_ONNX_DIR"),
-        "stt_id": get("STT_MODEL_ID"), "stt_dir": get("STT_MODEL_DIR"), "stt_file": get("STT_MODEL_FILE"),
+        "tts_eng": get("TTS_ENGINE_NAME"),
+        "tts_id": get("TTS_MODEL_ID"),
+        "tts_dir": get("TTS_MODEL_DIR"),
+        "tts_file": get("TTS_MODEL_FILE"),
+        "stt_eng": get("STT_ENGINE_NAME"),
+        "stt_id": get("STT_MODEL_ID"),
+        "stt_dir": get("STT_MODEL_DIR"),
+        "stt_file": get("STT_MODEL_FILE"),
     }
 
 def pod_status(ns, grep_str=""):
@@ -99,15 +108,12 @@ def pod_status(ns, grep_str=""):
     p = lines[0].split()
     return f"{p[2]} ({p[1]})"
 
-def scan_models(exts=None, dirs_only=False):
+def scan_models(exts=None):
     items = []
     if not os.path.isdir(MODELS_DIR): return items
     for d in sorted(os.listdir(MODELS_DIR)):
         full_d = os.path.join(MODELS_DIR, d)
         if not os.path.isdir(full_d) or "__" not in d: continue
-        if dirs_only:
-            items.append((full_d, d.replace("__", "/")))
-            continue
         for root, _, files in os.walk(full_d):
             for fn in sorted(files):
                 if fn.endswith(".aria2"): continue
@@ -121,8 +127,7 @@ def pick_item(title, items, allow_none=False):
     print(f"\n--- {title} ---")
     if allow_none: print("  [0] None (Clear / Disable)")
     for i, it in enumerate(items, 1):
-        label = f"{it[1]} ({it[2]})" if len(it) == 3 else f"{it[1]} -> {it[0]}"
-        print(f"  [{i}] {label}")
+        print(f"  [{i}] {it[1]} ({it[2]})")
     ans = input("Select number (Blank = Keep current): ").strip()
     if ans == "": return None
     if allow_none and ans == "0": return ""
@@ -132,7 +137,7 @@ def pick_item(title, items, allow_none=False):
 
 def suggest_name(path):
     if not path: return ""
-    stem = re.sub(r"\.gguf$", "", os.path.basename(path), flags=re.I)
+    stem = re.sub(r"\.(gguf|onnx)$", "", os.path.basename(path), flags=re.I)
     m = re.search(r"[-_]((?:IQ|Q)\d+_[A-Z0-9_]+|BF16|FP16|F16)$", stem, re.I)
     return f"{stem[:m.start()]} ({m.group(1)})" if m else stem
 
@@ -143,17 +148,46 @@ def show_dashboard():
     ow = parse_openwebui()
     ca = parse_crispasr()
 
-    print("\n" + "=" * 86)
+    f_llama = os.path.basename(CFG["llama"])
+    f_rerank = os.path.basename(CFG["rerank"])
+    f_litellm = os.path.basename(CFG["litellm"])
+    f_openwebui = os.path.basename(CFG["openwebui"])
+    f_crispasr = os.path.basename(CFG["crispasr"]) or "My-CrispASR-Config.yaml"
+
+    tts_full = os.path.join(ca["tts_dir"], ca["tts_file"]) if (ca["tts_dir"] and ca["tts_file"]) else (ca["tts_dir"] or "-")
+    stt_full = os.path.join(ca["stt_dir"], ca["stt_file"]) if (ca["stt_dir"] and ca["stt_file"]) else (ca["stt_dir"] or "-")
+
+    wild_name = f'"{lt_wild["name"]}"' if lt_wild.get("name") == "*" else (lt_wild.get("name") or "NONE")
+    p_lt_main = f" ({f_litellm}) : "
+    p_lt_sub = f"     ({f_litellm}): "
+
+    print("\n" + "=" * 90)
     print(" [95] Cluster LLM & Audio Model Manager")
-    print("=" * 86)
-    print(f" [1] Main LLM   : [{llm['name'] or 'NONE'}] (alias={llm['alias'] or 'NONE'})")
-    print(f"                  {llm['model'] or '-'}\n")
-    print(f" [2] Main mmproj: {llm['mmproj'] or '(Disabled)'}\n")
-    print(f" [3] Main MTP   : {llm['draft'] or '(Disabled / Native MTP)'}\n")
-    print(f" [4] Reranker   : [{rr['name'] or 'NONE'}] (alias={rr['alias'] or 'NONE'})")
-    print(f"                  {rr['model'] or '-'}\n")
-    print(f" [5] TTS Audio  : LiteLLM={lt_tts.get('name','NONE')} | CrispASR={ca['tts_id'] or 'NONE'}")
-    print(f" [6] STT Audio  : LiteLLM={lt_stt.get('name','NONE')} | CrispASR={ca['stt_id'] or 'NONE'}")
+    print("=" * 90)
+    print(f" Main LLM: [{llm['name'] or 'NONE'}] (alias={llm['alias'] or 'NONE'}) ({f_llama})")
+    print(f" [1]       model = {llm['model'] or '-'}")
+    print(f" [2]      mmproj = {llm['mmproj'] or '(Disabled)'}")
+    print(f" [3] model-draft = {llm['draft'] or '(Disabled / Native MTP)'}")
+    print(f"{p_lt_main}model_name: {wild_name}")
+    print(f"{' ' * len(p_lt_main)}api_base: {lt_wild.get('base') or '-'}")
+    print("-" * 90)
+    print(f" [4] Reranker: [{rr['name'] or 'NONE'}] (alias={rr['alias'] or 'NONE'}) ({f_rerank})")
+    print(f"     model = {rr['model'] or '-'}")
+    print(f"     ({f_openwebui}): RAG_RERANKING_MODEL: {ow['rerank'] or 'NONE'}")
+    print(f"       RAG_EXTERNAL_RERANKER_URL: {ow['rerank_url'] or '-'}")
+    print("-" * 90)
+    print(f" [5] TTS Audio: [{ca['tts_eng'] or 'NONE'}] (TTS_MODEL_ID={ca['tts_id'] or 'NONE'}) ({f_crispasr})")
+    print(f"                {tts_full}")
+    print(f"{p_lt_sub}model_name: {lt_tts.get('name') or 'NONE'}")
+    print(f"{' ' * len(p_lt_sub)}api_base: {lt_tts.get('base') or '-'}")
+    print(f"     ({f_openwebui}): AUDIO_TTS_MODEL: {ow['tts'] or 'NONE'}")
+    print(f"       AUDIO_TTS_OPENAI_API_BASE_URL: {ow['tts_url'] or '-'}\n")
+    print(f" [6] STT Audio: [{ca['stt_eng'] or 'NONE'}] (STT_MODEL_ID={ca['stt_id'] or 'NONE'}) ({f_crispasr})")
+    print(f"                {stt_full}")
+    print(f"{p_lt_sub}model_name: {lt_stt.get('name') or 'NONE'}")
+    print(f"{' ' * len(p_lt_sub)}api_base: {lt_stt.get('base') or '-'}")
+    print(f"     ({f_openwebui}): AUDIO_STT_MODEL: {ow['stt'] or 'NONE'}")
+    print(f"       AUDIO_STT_OPENAI_API_BASE_URL: {ow['stt_url'] or '-'}")
 
     s_lt_llm = "OK" if (lt_wild.get("model") == "openai/*" and "llamacpp-rocm-svc" in lt_wild.get("base", "")) else "MISMATCH"
     s_tts = "OK" if (lt_tts.get("name") == ca["tts_id"] and lt_tts.get("model") == f"openai/{ca['tts_id']}") else "MISMATCH"
@@ -161,13 +195,13 @@ def show_dashboard():
     s_ow_rr = "OK" if (ow["rerank"] in (rr["name"], rr["alias"], os.path.basename(rr["model"]))) else "MISMATCH"
     s_ow_aud = "OK" if (ow["tts"] == ca["tts_id"] and ow["stt"] == ca["stt_id"]) else "MISMATCH"
 
-    print("-" * 86)
-    print(" Config Sync & Runtime Status:\n")
+    print("-" * 90)
+    print(" Config Sync & Runtime Status:")
     print(f"   LLaMAcpp  : Main Pod: {pod_status('llamacpp-rocm', 'llamacpp-rocm')} | Rerank Pod: {pod_status('llamacpp-rocm', 'reranker')}")
     print(f"   LiteLLM   : Config[Main*:{s_lt_llm}, TTS:{s_tts}, STT:{s_stt}] | Pod: {pod_status('litellm', 'litellm')}")
     print(f"   OpenWebUI : Config[Rerank:{s_ow_rr}, Audio:{s_ow_aud}] | Pod: {pod_status('open-webui')}")
     print(f"   CrispASR  : Config[TTS:{s_tts}, STT:{s_stt}] | Pod: {pod_status('crispasr')}")
-    print("=" * 86)
+    print("=" * 90)
     print()
 
 def update_ini_section(path, sec_name, kv_list):
@@ -180,7 +214,7 @@ def update_ini_section(path, sec_name, kv_list):
 def update_litellm_audio(mode, model_id):
     raw = read_f(CFG["litellm"])
     if not raw: return
-    pat = rf"(-\s*model_name:\s*)[^\n]+(\n\s*litellm_params:\n\s*model:\s*)[^\n]+((?:\n\s+[^\n]+)*?\n\s*model_info:\n\s*mode:\s*{mode})"
+    pat = rf"(-\s*model_name:\s*)[^\n]+(\n\s*litellm_params:\n\s*model:\s*)[^\n]+((?:\n\s+[^\n]+)*?\n\s*model_info:\n\s*mode:\s*[\"']?{mode}[\"']?)"
     raw = re.sub(pat, rf"\1{model_id}\2openai/{model_id}\3", raw, count=1)
     write_f(CFG["litellm"], raw)
 
@@ -190,6 +224,13 @@ def update_openwebui_kv(updates):
     for k, v in updates.items():
         raw = re.sub(rf'^(\s*{k}:\s*).*$', f'\\1"{v}"', raw, flags=re.M)
     write_f(CFG["openwebui"], raw)
+
+def update_crispasr_env(updates):
+    raw = read_f(CFG["crispasr"])
+    if not raw: return
+    for k, v in updates.items():
+        raw = re.sub(rf'({k}\s*=\s*os\.getenv\("{k}",\s*")[^"]+("\))', rf"\g<1>{v}\g<2>", raw)
+    write_f(CFG["crispasr"], raw)
 
 def apply_cluster(targets):
     if input("Apply ConfigMaps & restart deployments now? [y/N]: ").strip().lower() != "y":
@@ -204,9 +245,17 @@ def apply_cluster(targets):
 def config_main():
     cur = parse_ini_model(CFG["llama"])
     ggufs = scan_models(exts=(".gguf",))
-    new_m = pick_item("1. Main Reasoning Model (.gguf)", [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))])
-    new_mm = pick_item("2. Vision Projector (mmproj, Optional)", [g for g in ggufs if "mmproj" in g[1].lower()], allow_none=True)
-    new_dr = pick_item("3. MTP Draft Model (Optional)", [g for g in ggufs if "mtp" in g[1].lower() or "draft" in g[1].lower()], allow_none=True)
+
+    # Exclude mmproj, mtp, rerank, voice, and asr files from main model selection
+    main_list = [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "rerank", "voice", "asr"))]
+    # Show only mmproj files
+    mmproj_list = [g for g in ggufs if "mmproj" in g[1].lower()]
+    # Show only mtp/draft files
+    mtp_list = [g for g in ggufs if "mtp" in g[1].lower() or "draft" in g[1].lower()]
+
+    new_m = pick_item("1. Main Reasoning Model (.gguf)", main_list)
+    new_mm = pick_item("2. Vision Projector (mmproj, Optional)", mmproj_list, allow_none=True)
+    new_dr = pick_item("3. MTP Draft Model (Optional)", mtp_list, allow_none=True)
 
     m_path = cur["model"] if new_m is None else new_m
     mm_path = cur["mmproj"] if new_mm is None else new_mm
@@ -221,7 +270,8 @@ def config_main():
     print(f"  alias        : default")
     final_name = input(f"Custom Display Name (Blank = keep '{sugg_name}'): ").strip() or sugg_name
 
-    if input("Write changes to My-LLaMAcpp-Config.yaml? [y/N]: ").strip().lower() != "y":
+    llama_cfg_name = os.path.basename(CFG["llama"])
+    if input(f"Write changes to {llama_cfg_name}? [y/N]: ").strip().lower() != "y":
         print("[CANCELLED] No files modified.")
         return
 
@@ -236,7 +286,11 @@ def config_main():
 def config_reranker():
     cur = parse_ini_model(CFG["rerank"])
     ggufs = scan_models(exts=(".gguf",))
-    new_m = pick_item("4. Reranker Model (.gguf)", [g for g in ggufs if "rerank" in g[1].lower()] or ggufs)
+
+    # Show only rerank files
+    rerank_list = [g for g in ggufs if "rerank" in g[1].lower()]
+    new_m = pick_item("4. Reranker Model (.gguf)", rerank_list)
+
     m_path = cur["model"] if new_m is None else new_m
     sugg_name = suggest_name(m_path) if new_m else (cur["name"] or suggest_name(m_path))
 
@@ -256,42 +310,82 @@ def config_reranker():
     print("[OK] Configs updated.")
     apply_cluster([("rerank", "llamacpp-rocm", "llamacpp-reranker-deploy"), ("openwebui", "open-webui", "open-webui-deploy")])
 
-def config_audio():
+def config_tts():
     ca = parse_crispasr()
-    dirs = scan_models(dirs_only=True)
-    ggufs = scan_models(exts=(".gguf",))
+    audio_files = scan_models(exts=(".gguf", ".onnx"))
 
-    new_tts_dir = pick_item("5. TTS Model Directory (/opt/models/<owner>__<repo>)", dirs)
-    new_stt_file = pick_item("6. STT Model File (.gguf)", ggufs)
+    # Exclude mmproj, mtp, and rerank from TTS selection
+    tts_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "rerank"))]
+    new_f = pick_item("5. TTS Model File (.gguf, .onnx)", tts_list)
 
-    tts_dir = ca["tts_dir"] if new_tts_dir is None else new_tts_dir
-    tts_id = os.path.basename(tts_dir).replace("__", "/") if new_tts_dir else ca["tts_id"]
-    stt_dir = os.path.dirname(new_stt_file) if new_stt_file else ca["stt_dir"]
-    stt_file = os.path.basename(new_stt_file) if new_stt_file else ca["stt_file"]
-    stt_id = os.path.basename(stt_dir).replace("__", "/") if new_stt_file else ca["stt_id"]
+    tts_dir = os.path.dirname(new_f) if new_f else ca["tts_dir"]
+    tts_file = os.path.basename(new_f) if new_f else ca["tts_file"]
+    tts_id = os.path.basename(tts_dir).replace("__", "/") if new_f else ca["tts_id"]
+    default_eng = tts_id if new_f else (ca["tts_eng"] or tts_id)
 
-    print("\n--- Suggested Config [5]-[6] ---")
-    print(f"  TTS_MODEL_ID : {tts_id}  (dir: {tts_dir})")
-    print(f"  STT_MODEL_ID : {stt_id}  (file: {stt_dir}/{stt_file})")
+    print("\n--- Suggested Config [5] TTS ---")
+    print(f"  TTS_ENGINE_NAME : {default_eng}")
+    print(f"  TTS_MODEL_ID    : {tts_id}")
+    print(f"  TTS_MODEL_DIR   : {tts_dir}")
+    print(f"  TTS_MODEL_FILE  : {tts_file}")
+    final_eng = input(f"Custom TTS_ENGINE_NAME (Blank = keep '{default_eng}'): ").strip() or default_eng
 
-    if input("Write changes to CrispASR, LiteLLM & Open-WebUI configs? [y/N]: ").strip().lower() != "y":
+    ca_cfg_name = os.path.basename(CFG["crispasr"]) or "CrispASR config"
+    if input(f"Write changes to {ca_cfg_name}, LiteLLM & Open-WebUI configs? [y/N]: ").strip().lower() != "y":
         print("[CANCELLED] No files modified.")
         return
 
-    raw = read_f(CFG["crispasr"])
-    for k, v in [("TTS_MODEL_ID", tts_id), ("KOKORO_ONNX_DIR", tts_dir), ("STT_MODEL_ID", stt_id), ("STT_MODEL_DIR", stt_dir), ("STT_MODEL_FILE", stt_file)]:
-        raw = re.sub(rf'({k}\s*=\s*os\.getenv\("{k}",\s*")[^"]+("\))', rf"\g<1>{v}\g<2>", raw)
-    write_f(CFG["crispasr"], raw)
+    update_crispasr_env({
+        "TTS_ENGINE_NAME": final_eng,
+        "TTS_MODEL_ID": tts_id,
+        "TTS_MODEL_DIR": tts_dir,
+        "TTS_MODEL_FILE": tts_file,
+    })
     update_litellm_audio("audio_speech", tts_id)
+    update_openwebui_kv({"AUDIO_TTS_MODEL": tts_id})
+    print("[OK] TTS configs updated.")
+    apply_cluster([("crispasr", "crispasr", "crispasr-deploy"), ("litellm", "litellm", "litellm-deploy"), ("openwebui", "open-webui", "open-webui-deploy")])
+
+def config_stt():
+    ca = parse_crispasr()
+    audio_files = scan_models(exts=(".gguf", ".onnx"))
+
+    # Exclude mmproj, mtp, and rerank from STT selection
+    stt_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "rerank"))]
+    new_f = pick_item("6. STT Model File (.gguf, .onnx)", stt_list)
+
+    stt_dir = os.path.dirname(new_f) if new_f else ca["stt_dir"]
+    stt_file = os.path.basename(new_f) if new_f else ca["stt_file"]
+    stt_id = os.path.basename(stt_dir).replace("__", "/") if new_f else ca["stt_id"]
+    default_eng = stt_id if new_f else (ca["stt_eng"] or stt_id)
+
+    print("\n--- Suggested Config [6] STT ---")
+    print(f"  STT_ENGINE_NAME : {default_eng}")
+    print(f"  STT_MODEL_ID    : {stt_id}")
+    print(f"  STT_MODEL_DIR   : {stt_dir}")
+    print(f"  STT_MODEL_FILE  : {stt_file}")
+    final_eng = input(f"Custom STT_ENGINE_NAME (Blank = keep '{default_eng}'): ").strip() or default_eng
+
+    ca_cfg_name = os.path.basename(CFG["crispasr"]) or "CrispASR config"
+    if input(f"Write changes to {ca_cfg_name}, LiteLLM & Open-WebUI configs? [y/N]: ").strip().lower() != "y":
+        print("[CANCELLED] No files modified.")
+        return
+
+    update_crispasr_env({
+        "STT_ENGINE_NAME": final_eng,
+        "STT_MODEL_ID": stt_id,
+        "STT_MODEL_DIR": stt_dir,
+        "STT_MODEL_FILE": stt_file,
+    })
     update_litellm_audio("audio_transcription", stt_id)
-    update_openwebui_kv({"AUDIO_TTS_MODEL": tts_id, "AUDIO_STT_MODEL": stt_id})
-    print("[OK] Configs updated.")
+    update_openwebui_kv({"AUDIO_STT_MODEL": stt_id})
+    print("[OK] STT configs updated.")
     apply_cluster([("crispasr", "crispasr", "crispasr-deploy"), ("litellm", "litellm", "litellm-deploy"), ("openwebui", "open-webui", "open-webui-deploy")])
 
 def test_all():
-    print("\n" + "=" * 86)
+    print("\n" + "=" * 90)
     print(" [7] Cluster Services, Pods & API Health Check")
-    print("=" * 86)
+    print("=" * 90)
     for ns in ("llamacpp-rocm", "litellm", "open-webui", "crispasr"):
         print(f"\n>>> Namespace: {ns}")
         ok, out = run_cmd(["kubectl", "get", "svc,pods", "-n", ns])
@@ -311,12 +405,13 @@ def test_all():
 try:
     while True:
         show_dashboard()
-        print(" Options: [1]-[3] Main/Vision/MTP  [4] Reranker  [5]-[6] TTS/STT  [7] Test All  [Blank to Quit]")
+        print(" Options: [1]-[3] Main/Vision/MTP  [4] Reranker  [5] TTS  [6] STT  [7] Test All  [Blank to Quit]")
         ch = input(" Select: ").strip()
         if ch == "": break
         elif ch in ("1", "2", "3"): config_main()
         elif ch == "4": config_reranker()
-        elif ch in ("5", "6"): config_audio()
+        elif ch == "5": config_tts()
+        elif ch == "6": config_stt()
         elif ch == "7": test_all()
         else: print("[WARN] Invalid option.")
 except (EOFError, KeyboardInterrupt):
