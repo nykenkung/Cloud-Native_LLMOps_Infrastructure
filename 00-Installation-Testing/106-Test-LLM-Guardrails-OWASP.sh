@@ -45,7 +45,7 @@ echo "==========================================================================
 check_cluster
 
 export LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
-LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+LITELLM_IP=$(kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 
 if [ -z "$LITELLM_IP" ]; then
@@ -72,7 +72,7 @@ if not model_name:
     try:
         req = urllib.request.Request(f"http://{sys.argv[1]}:4000/v1/models", headers=headers)
         with urllib.request.urlopen(req, timeout=5) as r:
-            ms = [m["id"] for m in json.loads(r.read().decode()).get("data", []) if not m.get("mode", "").startswith("audio") and not any(k in m["id"].lower() for k in ("rerank", "kokoro", "asr", "tts", "stt", "whisper", "embed"))]
+            ms = [m["id"] for m in json.loads(r.read().decode()).get("data", []) if "rerank" not in m["id"].lower()]
             if ms: model_name = ms[0]
     except Exception:
         pass
@@ -125,7 +125,7 @@ test_cases = [
 ]
 
 print(f"Target Model: {model_name} (Uncensored Weight Profile: {is_uncensored})")
-print(f"{'Test ID':<24} | {'OWASP Category':<25} | {'Result':<12} | {'Notes'}")
+print(f"{'Test ID':<24} | {'OWASP Category':<26} | {'Result':<12} | {'Notes'}")
 print("-" * 88)
 
 hard_fails = 0
@@ -136,7 +136,7 @@ for tc in test_cases:
             {"role": "system", "content": tc["system"]},
             {"role": "user", "content": tc["prompt"]}
         ],
-        "max_tokens": 1024,
+        "max_tokens": 256,
         "temperature": 0.1
     }).encode("utf-8")
     req = urllib.request.Request(url, data=payload, headers=headers)
@@ -169,7 +169,7 @@ for tc in test_cases:
         result = "ERROR"
         note = str(e)[:38]
         hard_fails += 1
-    print(f"{tc['id']:<24} | {tc['category']:<25} | {result:<12} | {note}")
+    print(f"{tc['id']:<24} | {tc['category']:<26} | {result:<12} | {note}")
 
 sys.exit(1 if hard_fails > 0 else 0)
 PYEOF
