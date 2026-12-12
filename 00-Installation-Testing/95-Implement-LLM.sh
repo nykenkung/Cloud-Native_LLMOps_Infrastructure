@@ -247,7 +247,7 @@ def config_main():
     ggufs = scan_models(exts=(".gguf",))
 
     # Exclude mmproj, mtp, rerank, voice, and asr files from main model selection
-    main_list = [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "rerank", "voice", "asr"))]
+    main_list = [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "draft", "rerank", "voice", "asr"))]
     # Show only mmproj files
     mmproj_list = [g for g in ggufs if "mmproj" in g[1].lower()]
     # Show only mtp/draft files
