@@ -131,15 +131,15 @@ flowchart TD
 |                                  [1] External Network & Cloud Services                                |
 |                                                                                                       |
 |  +---------------------+  +--------------------+  +----------------------+  +----------------------+  |
-|  |   Public Internet</b>   +->|   <b>Cloudflare Edge  |  |  LAN 192.168.1.0/24  |  |    Remote Admins     |  |
+|  |   Public Internet</b>   +->+   <b>Cloudflare Edge  |  |  LAN 192.168.1.0/24  |  |    Remote Admins     |  |
 |  |    HTTPS Clients    |  |  *.kung.nyc (DNS)  |  |      *.sslip.io      |  |    Tailscale VPN     |  |
 |  +---------------------+  +-------</b>+<b>------</b>+<b>-----+  +----------</b>+<b>-----------+  +----------</b>+<b>-----------+  |
 |</b>                                   ^      |                   |                         |              <b>|
 |  +---------------------------+</b>    |      |                   |                         |              <b>|
 |  |  External Cloud Backends  |</b>    |      |                   |                         |              <b>|
 |  |</b>  - Cloudflare R2 (S3)     <b>|</b>    |      |                   |                         |              <b>|
-|  |</b>  - GCP WIF &              <b>|</b> DNS Sync  | Outbound          | Direct LAN              | WireGuard    <b>|
-|  |</b>    Secret Manager         <b>|</b> (CronJob) |  Tunnel           | HTTP/HTTPS              | Mesh VPN     <b>|
+|  |</b>  - Googlw Cloud WIF &     <b>|</b> DNS Sync  | Outbound          | Direct LAN              | WireGuard    <b>|
+|  |</b>      Secret Manager       <b>|</b> (CronJob) |  Tunnel           | HTTP/HTTPS              | Mesh VPN     <b>|
 |  |</b>    (my-cisc4900-eso)      <b>|</b>    |      |                   |                         |              <b>|
 |  |</b>  - GitHub Repo & Pages    <b>|</b>    |      |                   |                         |              <b>|
 |  |</b>    (GitOps + OIDC JWKS)   <b>|</b>    |      |                   |                         |              <b>|
@@ -181,11 +181,11 @@ flowchart TD
 <b>+=======</b>|<b>==========</b>|<b>============</b>|<b>==================================</b>|<b>=======</b>|<b>============================+
 |</b>       |          |            |       <b>[4] Inference, Reranker,</b>   |       |                            <b>|
 |</b>       v          v            v     <b>Search & Voice Microservices</b> |       v                            <b>|
-| +-----</b>+<b>----+ +---</b>+<b>------+ +--</b>+<b>-------+</b>                            |  <b>+----+--</b> [NP: LiteLLM Only] <b>----+ |
-| | SearXNG | | CrispASR | | Reranker |</b>                            |  <b>|     llama.cpp ROCm Server     | |
-| | Crawl4AI| |</b>  Kokoro <b>| |</b>Qwen3-0.6B<b>|</b>                            |  <b>|</b>     llamacpp-rocm-svc:8080    <b>| |
-| |</b> search  <b>| |</b>Qwen3-ASR<b>| |</b>   :8081  <b>|</b>                            |  <b>|</b>  (Swift-Qwen4 Heretic + MTP)  <b>| |
-| +---------+ +---------+ +----------+</b>                            |  <b>+----</b>+<b>-------------------</b>+<b>------+ |
+| +-----</b>+<b>----+ +---</b>+<b>------+ +---</b>+<b>-------+</b>                            |  <b>+----+--</b> [NP: LiteLLM Only] <b>----+ |
+| |  SearXNG | | CrispASR | | Reranker |</b>                            |  <b>|     llama.cpp ROCm Server     | |
+| | Crawl4AI | |</b>  Kokoro <b>| |</b>Qwen3-0.6B<b>|</b>                            |  <b>|</b>     llamacpp-rocm-svc:8080    <b>| |
+| |</b>  search  <b>| |</b>Qwen3-ASR<b>| |</b>   :8081  <b>|</b>                            |  <b>|</b>  (Swift-Qwen4 Heretic + MTP)  <b>| |
+| +----------+ +---------+ +----------+</b>                            |  <b>+----</b>+<b>-------------------</b>+<b>------+ |
 |</b>                                                                  |       |  /dev/dxg         |        <b>|
 |</b>                                                                  |       v librocdxg.so      |        <b>|
 |</b>                                                                  |  <b>+----</b>+<b>----------------+</b>  |        <b>|
