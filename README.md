@@ -202,7 +202,7 @@ flowchart TD
 |  |</b>   CloudNativePG PostgreSQL 17.2 HA + pgvector (0.8.0)         <b>|       |</b>  WSL_Models.vhdx (512GB) <b>| |
 |  |</b>   - open-webui-postgres-rw:5432 (pgvector RAG + User State)   <b>|       |</b>  /mnt/wsl/models ->      <b>| |
 |  |</b>   - litellm-postgres-rw:5432 (Usage Tracking & Key Audit)     <b>|       |</b>  /opt/models + JuiceFS   <b>| |
-|  |</b>   - juicefs-postgres-rw:5432 (POSIX Metadata Engine) <b><--------+<------+</b>  (Cloudflare R2 S3)      <b>| |
+|  |</b>   - juicefs-postgres-rw:5432 (POSIX Metadata Engine) <--------+<------+  (Cloudflare R2 S3)      <b>| |
 |  +---------------------------------------------------------------+       +--------------------------+ |
 |                                                                                                       |
 +===========</b>:<b>===========================</b>:<b>==================================</b>:<b>============================+</b>
