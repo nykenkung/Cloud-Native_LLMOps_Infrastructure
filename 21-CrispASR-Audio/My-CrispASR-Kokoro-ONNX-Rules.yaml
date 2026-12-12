@@ -29,7 +29,7 @@ data:
         "keep_initialisms_in_host_voice": True,
         # [Category 7] English email, full URL, and bare domain speech expansion
         "en_url_email_domain": True,
-        # [Category 8] English 5+ digit numbers, USD currency ($1.5), and time (8:30 AM / 14:05)
+        # [Category 8] English 5+ digit numbers, USD currency ($1.5), units, ranges, and time
         "en_numbers_currency_time": True,
         # [Category 9] English initialism / alphanumeric spelling & exact A-Z IPA injection
         "en_spell_abbreviations": True,
@@ -112,17 +112,21 @@ data:
         r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0000FE0F\U0000200D]+"
     )
     RE_TITLE_DOT = re.compile(r"(?<![A-Za-z])(Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr)\.(?=\s)", re.IGNORECASE)
+    RE_SQ_FT_DOT = re.compile(r"\bsq\.\s*ft\.?(?=\s|[,;:!?)]|$)", re.IGNORECASE)
 
     def _apply_clean_markdown(text: str) -> str:
         text = html.unescape(text)
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         text = RE_CODE_BLOCK.sub("\n", text)
+        text = RE_EMOJI.sub(" ", text)
 
         def _md_link_repl(m: re.Match[str]) -> str:
             label, url = m.group(1).strip(), m.group(2).strip()
+            after = text[m.end():].lstrip()
+            trailing_comma = "," if after and after[0] not in ".,!?;:)]}）］】" else ""
             if not label or label == url:
-                return url
-            return f"{label}, {url}"
+                return f"{url}{trailing_comma}"
+            return f"{label}, {url}{trailing_comma}"
 
         text = RE_MD_LINK_OR_IMAGE.sub(_md_link_repl, text)
         text = RE_INLINE_CODE.sub(r"\1", text)
@@ -134,8 +138,8 @@ data:
         text = RE_MD_WRAP.sub("", text)
         text = RE_BULLET_DASH_BEFORE_NUM.sub("\n", text)
         text = RE_TABLE_PIPE.sub(", ", text)
-        text = RE_EMOJI.sub(" ", text)
         text = RE_TITLE_DOT.sub(r"\1", text)
+        text = RE_SQ_FT_DOT.sub("sqft", text)
         text = RE_WHITESPACE.sub(" ", text)
         text = RE_NEWLINES.sub("\n", text).strip()
         return text
@@ -458,9 +462,22 @@ data:
         return ", ".join(parts) + suffix
 
     # =============================================================================
-    # CATEGORY 8: NUMBERS, CURRENCY & TIME NORMALIZATIONS
+    # CATEGORY 8: NUMBERS, CURRENCY, UNITS, RANGES & TIME NORMALIZATIONS
     # =============================================================================
     RE_CURRENCY_USD = re.compile(r"(?:US)?\$(\d+(?:,\d{3})*(?:\.\d+)?)")
+    RE_NUM_CURRENCY_CODE = re.compile(
+        r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*(usd|eur|aud|cad)\b",
+        re.IGNORECASE,
+    )
+    RE_NUM_UNIT = re.compile(
+        r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*(sq\.?\s*ft\.?|sqft|ft\.?|lbs?\.?)\b",
+        re.IGNORECASE,
+    )
+    RE_BARE_UNIT = re.compile(
+        r"\b(sq\.?\s*ft\.?|sqft|ft\.?|lbs?\.?)\b",
+        re.IGNORECASE,
+    )
+    RE_NUM_RANGE = re.compile(r"(?<!-)\b(\d+)\s*[-–—]\s*(\d+)\b(?!-\d)")
     RE_TIME_AMPM = re.compile(r"\b(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)\b", re.IGNORECASE)
     RE_TIME_BARE = re.compile(r"(?<!:)\b([01]?\d|2[0-3]):([0-5]\d)\b(?!:\d)")
     RE_PERCENT_NUM = re.compile(r"(\d+(?:\.\d+)?)%")
@@ -481,13 +498,70 @@ data:
         "5": "ゴ", "6": "ロク", "7": "ナナ", "8": "ハチ", "9": "キュウ",
     }
 
+    CURRENCY_CODE_NAMES = {
+        "usd": ("US dollar", "US dollars"),
+        "eur": ("euro", "euros"),
+        "aud": ("Australian dollar", "Australian dollars"),
+        "cad": ("Canadian dollar", "Canadian dollars"),
+    }
 
     def _digits_to_words(digits: str, lang_code: str) -> str:
         if lang_code == "cmn":
             return "".join(ZH_DIGITS.get(d, d) for d in digits)
         if lang_code == "ja":
             return " ".join(JA_DIGITS.get(d, d) for d in digits)
-        return " ".join(EN_DIGITS.get(d, d) for d in digits)
+        words = [EN_DIGITS.get(d, d) for d in digits]
+        # Natural phone-number cadence avoids arbitrary TTS breath pauses (e.g. 20 [pause] 15558989)
+        if len(digits) == 10:
+            return f"{' '.join(words[:3])}, {' '.join(words[3:6])}, {' '.join(words[6:])}"
+        if len(digits) == 11 and digits.startswith("1"):
+            return f"{words[0]}, {' '.join(words[1:4])}, {' '.join(words[4:7])}, {' '.join(words[7:])}"
+        if len(digits) == 7:
+            return f"{' '.join(words[:3])}, {' '.join(words[3:])}"
+        return " ".join(words)
+
+    def _is_singular_num(num_str: str) -> bool:
+        try:
+            return float(num_str.replace(",", "")) == 1.0
+        except ValueError:
+            return False
+
+    def _format_num_with_commas(num_str: str) -> str:
+        clean = num_str.replace(",", "")
+        if "." in clean:
+            whole, frac = clean.split(".", 1)
+            return f"{int(whole):,}.{frac}" if whole.isdigit() and len(whole) >= 5 else num_str
+        return f"{int(clean):,}" if clean.isdigit() and len(clean) >= 5 else num_str
+
+    def _fmt_num_currency_code(match: re.Match[str]) -> str:
+        num_s, code = match.group(1), match.group(2).lower()
+        sing, plur = CURRENCY_CODE_NAMES[code]
+        return f"{_format_num_with_commas(num_s)} {sing if _is_singular_num(num_s) else plur}"
+
+    def _fmt_num_unit(match: re.Match[str]) -> str:
+        num_s = match.group(1)
+        unit = re.sub(r"[\s.]+", "", match.group(2).lower())
+        singular = _is_singular_num(num_s)
+        num_out = _format_num_with_commas(num_s)
+        if unit == "sqft":
+            return f"{num_out} {'square foot' if singular else 'square feet'}"
+        if unit == "ft":
+            return f"{num_out} {'foot' if singular else 'feet'}"
+        if unit in ("lb", "lbs"):
+            return f"{num_out} {'pound' if singular else 'pounds'}"
+        return match.group(0)
+
+    def _fmt_bare_unit(match: re.Match[str]) -> str:
+        unit = re.sub(r"[\s.]+", "", match.group(1).lower())
+        if unit == "sqft":
+            return "square feet"
+        if unit == "ft":
+            return "feet"
+        if unit == "lbs":
+            return "pounds"
+        if unit == "lb":
+            return "pound"
+        return match.group(0)
 
     def _fmt_usd_en(match: re.Match[str]) -> str:
         clean = match.group(1).replace(",", "")
@@ -524,7 +598,8 @@ data:
     RE_EN_TOKEN = re.compile(r"(⟪SPELL:[^⟫]+⟫|\b[A-Za-z0-9]+\b)")
     RE_ORDINAL = re.compile(r"^\d+(?:st|nd|rd|th)$", re.IGNORECASE)
     RE_ALNUM_ABBR = re.compile(r"^(?:[A-Za-z]{1,2}\d+[A-Za-z]*|\d+[A-Za-z]{1,2})$")
-    RE_CONSONANT_ONLY = re.compile(r"^[bcdfghjklmnpqrstvwxz]{2,6}$", re.IGNORECASE)
+    RE_CONSONANT_ONLY = re.compile(r"^[bcdfghjklmnpqrstvwxyz]{2,6}$", re.IGNORECASE)
+    RE_UPPER_CODE = re.compile(r"^[A-Z]{2,5}$")
     RE_LETTER_DIGIT_PARTS = re.compile(r"[A-Za-z]|\d+")
 
     EN_LETTER_IPA = {
@@ -555,14 +630,14 @@ data:
         "tpu", "tty", "tui", "ua", "uart", "udp", "uefi", "uhd", "ui", "uml",
         "ups", "uri", "url", "usb", "utf", "uuid", "ux", "vdi", "vga", "vlan",
         "voip", "vram", "waf", "wep", "wma", "wpa", "yuv",
-        # Business, finance & workplace
-        "ach", "aml", "apr", "arr", "atm", "cagr", "ceo", "cfo", "cio", "ciso",
-        "cmo", "cna", "coo", "cpa", "cpi", "cpo", "cto", "ebit", "ebitda",
-        "ein", "eod", "eom", "eoy", "esg", "etf", "fha", "fob", "gaap", "hmo",
-        "hra", "hsa", "iban", "ipo", "ira", "irs", "kpi", "kyc", "mba", "nda",
-        "okr", "ooo", "otc", "pda", "pii", "pos", "ppa", "ppe", "ppo", "pto",
-        "qa", "rfi", "roi", "rsu", "sba", "sku", "sme", "sop", "tam", "vip",
-        "wto", "ytd",
+        # Business, finance, currencies & workplace
+        "ach", "aml", "apr", "arr", "atm", "aud", "cad", "cagr", "ceo", "cfo",
+        "cio", "ciso", "cmo", "cna", "coo", "cpa", "cpi", "cpo", "cto", "ebit",
+        "ebitda", "ein", "eod", "eom", "eoy", "esg", "etf", "eur", "fha", "fob",
+        "gaap", "hmo", "hra", "hsa", "iban", "ipo", "ira", "irs", "kpi", "kyc",
+        "mba", "nda", "okr", "ooo", "otc", "pda", "pii", "pos", "ppa", "ppe",
+        "ppo", "pto", "qa", "rfi", "roi", "rsu", "sba", "sku", "sme", "sop",
+        "tam", "usd", "vip", "wto", "ytd",
         # Medical, science & biology
         "adhd", "als", "bmi", "bpa", "copd", "dna", "ecg", "eeg", "ekg", "emt",
         "ent", "gmo", "hiv", "ibs", "icu", "iv", "ivf", "mri", "mrna", "mrsa",
@@ -572,7 +647,7 @@ data:
         "fbi", "fda", "fdic", "gsa", "hbo", "iaea", "icao", "icj", "imdb",
         "imf", "ioc", "itu", "nba", "ncaa", "ngo", "nih", "noaa", "nsa", "ny",
         "nyc", "nyse", "oecd", "pga", "psa", "tsa", "uae", "uaw", "ufc", "uk",
-        "un", "unhcr", "usa", "usda", "va", "wwe",
+        "un", "unhcr", "usa", "usda", "ussr", "va", "wwe",
         # Everyday, transport & hardware
         "abc", "ac", "atv", "awd", "dui", "dwi", "ev", "hvac", "id", "ufo",
         "uhf",
@@ -580,14 +655,163 @@ data:
 
     CONSONANT_SKIP = {
         "dr", "jr", "mr", "mrs", "ms", "msgr", "sgt", "sr", "st",
-        "ft", "hr", "hrs", "lb", "lbs", "pt", "pts", "qt", "qts", "sq", "tbsp",
-        "tsp", "wk", "wks", "wt",
+        "ft", "hr", "hrs", "lb", "lbs", "pt", "pts", "qt", "qts", "sq", "sqft",
+        "tbsp", "tsp", "wk", "wks", "wt",
         "blvd", "ch", "ltd", "mfg", "mgmt", "mktg", "pg", "pgs", "pkg", "pkgs",
         "plz", "rd", "rm", "rms", "stmt", "vs",
         "crwth", "cwm", "cwms", "nth", "tsktsk",
         "brr", "brrr", "bzz", "bzzz", "grr", "grrr", "hm", "hmm", "hmmm", "mm",
         "mmm", "mmmm", "pff", "pfft", "psht", "psst", "sh", "shh", "shhh",
         "tsk", "zz", "zzz", "zzzz",
+        # Real words containing 'y' with no a/e/i/o/u
+        "by", "my", "cry", "dry", "fly", "fry", "gym", "gyms", "ply", "pry",
+        "shy", "sky", "sly", "spy", "sty", "thy", "try", "why", "wry", "cyst",
+        "hymn", "hymns", "lynx", "myth", "myths", "scry", "spry", "sync",
+        "syncs", "crypt", "dryly", "flyby", "glyph", "gypsy", "lymph", "myrrh",
+        "nymph", "psych", "pygmy", "shyly", "slyly", "sylph", "synth", "tryst",
+        "wryly", "rhythm",
+    }
+
+    UPPER_WORD_SKIP = {
+        # Pronounceable acronyms, tech terms & brands
+        "nasa", "nato", "asap", "pin", "sim", "ram", "rom", "gif", "jpeg",
+        "scuba", "laser", "radar", "sonar", "covid", "aids", "sars", "mers",
+        "fema", "osha", "darpa", "opec", "brics", "potus", "yolo", "wifi",
+        "ansi", "ascii", "json", "yaml", "toml", "cron", "grep", "bash",
+        "perl", "ruby", "rust", "java", "swift", "dart", "lisp", "beta",
+        "alpha", "omega", "delta", "sigma", "gamma", "kappa", "theta", "zeta",
+        "nike", "sony", "uber", "meta", "visa", "apple", "intel", "cisco",
+        "adobe", "tesla", "ford", "audi", "honda", "mazda", "volvo", "lego",
+        "ikea", "zara", "gucci",
+        # Common 2-5 letter English words (preserve normal reading in ALL-CAPS)
+        "am", "an", "as", "at", "be", "by", "do", "go", "he", "hi", "if", "in",
+        "is", "it", "me", "my", "no", "of", "oh", "on", "or", "so", "to", "up",
+        "we", "all", "and", "any", "are", "art", "bad", "bar", "big", "box",
+        "boy", "but", "buy", "can", "car", "cat", "day", "did", "dog", "eat",
+        "end", "far", "few", "fit", "fix", "for", "fun", "get", "god", "got",
+        "had", "has", "her", "him", "his", "hot", "how", "its", "job", "key",
+        "kid", "law", "let", "log", "lot", "low", "man", "map", "max", "may",
+        "men", "min", "mix", "mom", "new", "not", "now", "off", "old", "one",
+        "our", "out", "own", "pay", "per", "pet", "pop", "pro", "put", "ran",
+        "raw", "red", "run", "saw", "say", "sea", "see", "set", "she", "sir",
+        "sit", "six", "sun", "tag", "tax", "tea", "ten", "the", "tip", "too",
+        "top", "try", "two", "use", "van", "war", "was", "way", "web", "who",
+        "why", "win", "won", "yes", "yet", "you", "able", "also", "area", "auto",
+        "back", "band", "bank", "base", "bear", "beat", "been", "best", "bill",
+        "bird", "blue", "boat", "body", "book", "born", "both", "busy", "call",
+        "came", "card", "care", "case", "cash", "cast", "cell", "chat", "city",
+        "club", "code", "cold", "come", "cool", "copy", "core", "cost", "crew",
+        "dark", "data", "date", "dead", "deal", "dear", "deep", "demo", "desk",
+        "does", "done", "door", "down", "draw", "drop", "each", "earn", "east",
+        "easy", "edge", "edit", "else", "even", "ever", "exit", "face", "fact",
+        "fail", "fair", "fall", "farm", "fast", "fear", "feel", "feet", "file",
+        "fill", "film", "find", "fine", "fire", "firm", "fish", "five", "flat",
+        "flow", "food", "foot", "form", "four", "free", "from", "full", "fund",
+        "gain", "game", "gate", "gave", "gear", "girl", "give", "glad", "goal",
+        "gold", "gone", "good", "gray", "grey", "grow", "hair", "half", "hall",
+        "hand", "hang", "hard", "hate", "have", "head", "hear", "heat", "held",
+        "hell", "help", "here", "hero", "high", "hill", "hire", "hold", "hole",
+        "home", "hope", "host", "hour", "huge", "hung", "hurt", "icon", "idea",
+        "info", "into", "iron", "item", "join", "jump", "just", "keep", "kept",
+        "kick", "kill", "kind", "king", "knew", "know", "lack", "lady", "laid",
+        "lake", "land", "lane", "last", "late", "lead", "left", "less", "life",
+        "lift", "like", "line", "link", "list", "live", "load", "loan", "lock",
+        "logo", "long", "look", "loop", "lord", "lose", "loss", "lost", "lots",
+        "loud", "love", "luck", "made", "mail", "main", "make", "male", "mall",
+        "many", "mark", "mass", "math", "meal", "mean", "meat", "meet", "menu",
+        "mere", "mess", "mile", "milk", "mind", "mine", "miss", "mode", "mood",
+        "moon", "more", "most", "move", "much", "must", "name", "near", "neat",
+        "neck", "need", "news", "next", "nice", "nine", "node", "none", "noon",
+        "norm", "nose", "note", "okay", "once", "only", "onto", "open", "oral",
+        "over", "pace", "pack", "page", "paid", "pain", "pair", "palm", "park",
+        "part", "pass", "past", "path", "peak", "pick", "pile", "pink", "pipe",
+        "plan", "play", "plot", "plug", "plus", "poem", "poet", "poll", "pond",
+        "pool", "poor", "port", "post", "pour", "pray", "prep", "pull", "pure",
+        "push", "quit", "quiz", "race", "rack", "rage", "rail", "rain", "rank",
+        "rare", "rate", "read", "real", "rear", "rely", "rent", "rest", "rice",
+        "rich", "ride", "ring", "rise", "risk", "road", "rock", "role", "roll",
+        "roof", "room", "root", "rope", "rose", "rule", "rush", "safe", "said",
+        "sail", "sake", "sale", "salt", "same", "sand", "save", "scan", "seat",
+        "seed", "seek", "seem", "seen", "self", "sell", "send", "sent", "ship",
+        "shoe", "shop", "shot", "show", "shut", "sick", "side", "sign", "silk",
+        "sing", "sink", "site", "size", "skin", "skip", "slip", "slot", "slow",
+        "snap", "snow", "soap", "soft", "soil", "sold", "sole", "some", "song",
+        "soon", "sort", "soul", "soup", "span", "spin", "spot", "star", "stay",
+        "stem", "step", "stop", "such", "suit", "sure", "swim", "sync", "tail",
+        "take", "tale", "talk", "tall", "tank", "tape", "task", "team", "tear",
+        "tech", "tell", "temp", "tend", "tent", "term", "test", "text", "than",
+        "that", "them", "then", "they", "thin", "this", "thus", "tide", "tied",
+        "tier", "tile", "till", "time", "tiny", "tire", "told", "toll", "tone",
+        "took", "tool", "tops", "tore", "torn", "tour", "town", "trap", "tray",
+        "tree", "trim", "trip", "true", "tube", "tuck", "tune", "turn", "twin",
+        "type", "unit", "upon", "used", "user", "vary", "vast", "very", "vice",
+        "view", "void", "vote", "wage", "wait", "wake", "walk", "wall", "want",
+        "ward", "warm", "warn", "wash", "wave", "weak", "wear", "week", "well",
+        "went", "were", "west", "what", "when", "whom", "wide", "wife", "wild",
+        "will", "wind", "wine", "wing", "wipe", "wire", "wise", "wish", "with",
+        "woke", "wolf", "wood", "wool", "word", "wore", "work", "worm", "worn",
+        "wrap", "yard", "yeah", "year", "yell", "your", "zero", "zone", "zoom",
+        "about", "above", "actor", "admit", "adopt", "adult", "after", "again",
+        "agent", "agree", "ahead", "alarm", "album", "alert", "alike", "alive",
+        "allow", "alone", "along", "alter", "among", "anger", "angle", "angry",
+        "apart", "apply", "arena", "argue", "arise", "array", "aside", "asset",
+        "audio", "audit", "avoid", "award", "aware", "badly", "basic", "basis",
+        "beach", "began", "begin", "begun", "being", "below", "bench", "birth",
+        "black", "blade", "blame", "blank", "blast", "blend", "bless", "blind",
+        "block", "blood", "board", "boost", "booth", "bound", "brain", "brand",
+        "bread", "break", "breed", "brief", "bring", "broad", "broke", "brown",
+        "build", "built", "buyer", "cable", "carry", "catch", "cause", "chain",
+        "chair", "chart", "chase", "cheap", "check", "chest", "chief", "child",
+        "china", "chose", "civil", "claim", "class", "clean", "clear", "click",
+        "clock", "close", "coach", "coast", "could", "count", "court", "cover",
+        "craft", "crash", "cream", "crime", "cross", "crowd", "crown", "curve",
+        "cycle", "daily", "dance", "dated", "dealt", "death", "debut", "delay",
+        "depth", "doing", "doubt", "dozen", "draft", "drama", "drawn", "dream",
+        "dress", "drill", "drink", "drive", "drove", "dying", "eager", "early",
+        "earth", "eight", "elite", "empty", "enemy", "enjoy", "enter", "entry",
+        "equal", "error", "event", "every", "exact", "exist", "extra", "faith",
+        "false", "fault", "fiber", "field", "fifth", "fifty", "fight", "final",
+        "first", "fixed", "flash", "fleet", "floor", "fluid", "focus", "force",
+        "forth", "forty", "forum", "found", "frame", "frank", "fraud", "fresh",
+        "front", "fruit", "fully", "funny", "giant", "given", "glass", "globe",
+        "going", "grace", "grade", "grand", "grant", "grass", "great", "green",
+        "gross", "group", "grown", "guard", "guess", "guest", "guide", "happy",
+        "heart", "heavy", "hello", "hence", "horse", "hotel", "house", "human",
+        "ideal", "image", "index", "inner", "input", "issue", "japan", "joint",
+        "judge", "known", "label", "large", "later", "laugh", "layer", "learn",
+        "lease", "least", "leave", "legal", "level", "light", "limit", "links",
+        "lives", "local", "logic", "loose", "lower", "lucky", "lunch", "lying",
+        "magic", "major", "maker", "march", "match", "maybe", "mayor", "meant",
+        "media", "metal", "might", "minor", "minus", "mixed", "model", "money",
+        "month", "moral", "motor", "mount", "mouse", "mouth", "movie", "music",
+        "needs", "never", "newly", "night", "noise", "north", "noted", "novel",
+        "nurse", "occur", "ocean", "offer", "often", "order", "other", "ought",
+        "paint", "panel", "paper", "party", "peace", "phase", "phone", "photo",
+        "piece", "pilot", "pitch", "place", "plain", "plane", "plant", "plate",
+        "point", "pound", "power", "press", "price", "pride", "prime", "print",
+        "prior", "prize", "proof", "proud", "prove", "queen", "quick", "quiet",
+        "quite", "radio", "raise", "range", "rapid", "ratio", "reach", "react",
+        "ready", "refer", "right", "rival", "river", "rough", "round", "route",
+        "royal", "rural", "scale", "scene", "scope", "score", "sense", "serve",
+        "seven", "shall", "shape", "share", "sharp", "sheet", "shelf", "shell",
+        "shift", "shirt", "shock", "shoot", "short", "shown", "sight", "since",
+        "sixth", "sixty", "sized", "skill", "sleep", "slide", "small", "smart",
+        "smile", "smoke", "solid", "solve", "sorry", "sound", "south", "space",
+        "spare", "speak", "speed", "spend", "spent", "split", "spoke", "sport",
+        "staff", "stage", "stake", "stand", "start", "state", "steam", "steel",
+        "stick", "still", "stock", "stone", "stood", "store", "storm", "story",
+        "strip", "stuck", "study", "stuff", "style", "sugar", "suite", "super",
+        "sweet", "table", "taken", "taste", "taxes", "teach", "teeth", "terms",
+        "thank", "theft", "their", "theme", "there", "these", "thick", "thing",
+        "think", "third", "those", "three", "threw", "throw", "tight", "times",
+        "tired", "title", "today", "topic", "total", "touch", "tough", "tower",
+        "track", "trade", "train", "treat", "trend", "trial", "tried", "tries",
+        "truck", "truly", "trust", "truth", "twice", "under", "undue", "union",
+        "unity", "until", "upper", "upset", "urban", "usage", "usual", "valid",
+        "value", "video", "virus", "visit", "vital", "voice", "waste", "watch",
+        "water", "wheel", "where", "which", "while", "white", "whole", "whose",
+        "woman", "women", "world", "worry", "worse", "worst", "worth", "would",
+        "wound", "write", "wrong", "wrote", "yield", "young", "youth",
     }
 
     def _make_spell_sentinel(token: str) -> str:
@@ -598,11 +822,15 @@ data:
         low = tok.lower()
         if not tok or tok.isdigit() or RE_ORDINAL.match(tok):
             return False
+        if tok == "US":
+            return True
         if low in ALWAYS_SPELL_LOWER:
             return True
         if RE_ALNUM_ABBR.match(tok) and len(tok) <= 6:
             return True
         if RE_CONSONANT_ONLY.match(tok) and low not in CONSONANT_SKIP:
+            return True
+        if RE_UPPER_CODE.match(tok) and low not in UPPER_WORD_SKIP and low not in CONSONANT_SKIP:
             return True
         return False
 
@@ -645,6 +873,10 @@ data:
                 text = RE_BARE_URL.sub(_expand_url_for_speech, text)
                 text = RE_BARE_DOMAIN.sub(_expand_bare_domain_for_speech, text)
             if is_rule_on("en_numbers_currency_time"):
+                text = RE_NUM_CURRENCY_CODE.sub(_fmt_num_currency_code, text)
+                text = RE_NUM_UNIT.sub(_fmt_num_unit, text)
+                text = RE_BARE_UNIT.sub(_fmt_bare_unit, text)
+                text = RE_NUM_RANGE.sub(r"\1 to \2", text)
                 text = RE_BARE_LONG_DIGITS.sub(lambda m: _digits_to_words(m.group(1), "en"), text)
                 text = RE_CURRENCY_USD.sub(_fmt_usd_en, text)
                 text = RE_TIME_AMPM.sub(_fmt_time_ampm, text)
@@ -686,7 +918,7 @@ data:
     # CATEGORY 4, 5 & 6: SEGMENTATION, MIXED-SCRIPT ROUTING & HOST-VOICE RETENTION
     # =============================================================================
     RE_BRACKET_SPLIT = re.compile(r"([()（）\[\]【】])")
-    RE_SENTENCE_SPLIT = re.compile(r"(?<=[。！？!?；;])|(?<!\d\.)(?<=\.)\s+")
+    RE_SENTENCE_SPLIT = re.compile(r"(?<=[。！？!?；;])|(?<!\d\.)(?<![A-Z]\.)(?<=\.)\s+")
     RE_CLAUSE_SPLIT = re.compile(r"(?<=[，、])\s*|(?<=,)(?!\d)\s*|(?<=[：:])(?=\s|[^0-9/])\s*")
     RE_JA_ZH_SPACE = re.compile(r"(?<=[\u3040-\u30FF])[ \t]+(?=[\u4E00-\u9FFF\u3400-\u4DBF])")
 

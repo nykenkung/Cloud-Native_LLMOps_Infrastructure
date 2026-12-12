@@ -17,14 +17,15 @@
       "then click Synthesize Speech for instant playback with synchronized live word highlighting.",
     mode: "light",                      // "light" | "dark"
     theme: "cyber",                     // "cyber" | "emerald" | "sunset" | "rose" | "ocean"
-    uiLang: "en-us",                    // "en-us" | "en-gb" | "cmn" | "ja" | "es" | "fr-fr" | "it" | "pt-br" | "hi"
+    uiLang: "en-us",                    // "en-us" | "en-gb" | "zh-cn" | "cmn" | "ja" | "es" | "fr-fr" | "it" | "pt-br" | "hi"
     apiUrl: "",                         // Leave blank for same-origin, or set external OpenAI-compatible Base URL
     apiKey: "",                         // Optional Bearer token (leave blank when protected by Cloudflare Access)
     ttsModel: "thewh1teagle/kokoro-onnx",
     sttModel: "cstr/qwen3-asr-0.6b-GGUF",
     vizStyle: "bars",                   // "bars" | "mirror" | "aurora" | "led" | "radial"
     vizPalette: "theme",                // "theme" | "rainbow" | "fire" | "aurora" | "neon"
-    hlFontSize: 17,
+    hlFontSize: 16,
+    historyWidth: 380,
     speed: 1.0,
     format: "mp3",                      // "mp3" | "wav" | "opus" | "flac"
     autoPlay: true,
@@ -35,7 +36,8 @@
     --radius: 18px;
     --radius-sm: 12px;
     --transition: 0.2s ease;
-    --hl-font-size: 17px;
+    --hl-font-size: 16px;
+    --history-width: 380px;
   }
 
   /* ===== LIGHT MODE BASE (DEFAULT) ===== */
@@ -117,7 +119,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Noto Sans SC", "Hiragino Sans", "Noto Sans JP", sans-serif;
     background:
       radial-gradient(900px 520px at 10% -5%, var(--glow-1), transparent 60%),
       radial-gradient(800px 500px at 92% 0%, var(--glow-2), transparent 55%),
@@ -213,7 +215,7 @@
   .flag-caret { font-size: 9px; color: var(--text-2); }
   .lang-menu {
     position: absolute; top: calc(100% + 8px); right: 0; z-index: 80;
-    min-width: 195px; padding: 6px;
+    min-width: 210px; padding: 6px;
     background: var(--card-solid); border: 1px solid var(--card-border);
     border-radius: 12px; box-shadow: var(--shadow);
     display: none; flex-direction: column; gap: 2px;
@@ -244,12 +246,12 @@
   /* ===== WORKSPACE ===== */
   .workspace {
     max-width: 1620px; margin: 0 auto;
-    padding: 20px 22px 40px;
+    padding: 20px 38px 40px 22px;
     display: grid; grid-template-columns: 1.15fr 0.85fr;
     gap: 20px; align-items: start;
   }
   @media (max-width: 1120px) {
-    .workspace { grid-template-columns: 1fr; padding: 14px; }
+    .workspace { grid-template-columns: 1fr; padding: 14px 28px 40px 14px; }
   }
 
   .panel {
@@ -274,7 +276,7 @@
   .panel-title { font-size: 16.5px; font-weight: 700; }
   .panel-desc { font-size: 12px; color: var(--text-2); }
 
-  /* ===== EDITOR & LIVE HIGHLIGHT ===== */
+  /* ===== EDITOR & LIVE HIGHLIGHT (IDENTICAL BOX GEOMETRY & TYPOGRAPHY) ===== */
   .editor-shell {
     border-radius: var(--radius-sm); border: 1px solid var(--card-border);
     background: var(--surface); overflow: hidden;
@@ -308,31 +310,105 @@
   }
   .link-btn:hover { color: var(--text-1); background: var(--card); }
 
+  .editor-body {
+    position: relative;
+  }
+
+  /* Shared exact dimensions, padding, font, line-height so Edit Text == Live Highlight */
+  #ttsInput,
+  #ttsHighlightBox {
+    width: 100%;
+    height: 260px;
+    min-height: 200px;
+    max-height: 540px;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: var(--hl-font-size);
+    line-height: 1.85;
+    padding: 14px 16px 64px;
+    word-break: break-word;
+    overflow-y: auto;
+  }
   #ttsInput {
-    width: 100%; min-height: 220px; max-height: 440px; resize: vertical;
-    border: none; outline: none; background: transparent;
-    color: var(--text-1); font-size: 15px; line-height: 1.75;
-    padding: 14px 16px; font-family: inherit;
+    resize: vertical;
+    color: var(--text-1);
+    display: block;
   }
   #ttsHighlightBox {
-    display: none; min-height: 220px; max-height: 440px; overflow-y: auto;
-    padding: 16px 18px; font-size: var(--hl-font-size); line-height: 2.05;
-    color: var(--text-2); word-break: break-word;
+    display: none;
+    color: var(--text-1);
+    white-space: pre-wrap;
+    resize: vertical;
   }
   #ttsHighlightBox.visible { display: block; }
   #ttsInput.hidden { display: none; }
 
-  .hl-line { margin-bottom: 8px; }
+  /* Floating Bottom-Right Action Button inside Editor */
+  .fab-synth {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+    z-index: 12;
+    height: 44px;
+    min-width: 44px;
+    border: none;
+    border-radius: 999px;
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    box-shadow: 0 8px 22px var(--glow-1);
+    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .fab-synth.state-synth {
+    padding: 0 18px;
+  }
+  .fab-synth.state-circle {
+    width: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .fab-synth:hover:not(:disabled) {
+    transform: translateY(-1px) scale(1.03);
+    filter: brightness(1.07);
+  }
+  .fab-synth:disabled {
+    opacity: 0.78;
+    cursor: wait;
+  }
+  .fab-synth svg {
+    width: 17px;
+    height: 17px;
+    fill: currentColor;
+    display: block;
+  }
+
+  .hl-line {
+    margin-bottom: 0;
+    min-height: 1.85em;
+  }
   .hl-tok {
-    display: inline; padding: 2px 4px; margin: 0 1px; border-radius: 6px;
-    cursor: pointer; transition: background-color 0.08s ease, color 0.08s ease;
+    display: inline;
+    padding: 1px 2px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background-color 0.08s ease, color 0.08s ease;
   }
   .hl-tok:hover { background: var(--surface-2); color: var(--text-1); }
-  .hl-tok.spoken { opacity: 0.55; }
+  .hl-tok.spoken { color: var(--text-2); opacity: 0.65; }
   .hl-tok.active {
-    color: #fff !important; font-weight: 700; opacity: 1 !important;
+    color: #fff !important;
+    font-weight: 700;
+    opacity: 1 !important;
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    box-shadow: 0 0 12px var(--glow-2);
+    box-shadow: 0 0 10px var(--glow-2);
   }
 
   /* ===== CONTROLS ===== */
@@ -377,7 +453,7 @@
     display: inline-flex; align-items: center; justify-content: center; gap: 7px;
     transition: all 0.16s ease;
   }
-  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-primary {
     flex: 1; color: #fff;
     background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
@@ -418,34 +494,226 @@
     width: 100%; height: 68px; border-radius: 9px;
     background: var(--surface-2); display: block;
   }
-  .player-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  audio {
-    flex: 1; min-width: 200px; height: 36px;
-    filter: var(--audio-filter); border-radius: 8px;
+
+  /* Custom Player Bar with Play + Stop + Seek + ... Menu */
+  .player-controls {
+    display: flex; align-items: center; gap: 7px; flex-wrap: nowrap;
+    background: var(--surface-2); border: 1px solid var(--card-border);
+    border-radius: 11px; padding: 6px 9px;
   }
+  .p-icon-btn {
+    width: 32px; height: 32px; flex-shrink: 0;
+    border: 1px solid var(--card-border); border-radius: 8px;
+    background: var(--card-solid); color: var(--text-1);
+    display: inline-grid; place-items: center; cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .p-icon-btn:hover:not(:disabled) {
+    border-color: var(--accent-2); color: var(--accent);
+  }
+  .p-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .p-icon-btn.primary {
+    border: none; color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  }
+  .p-icon-btn svg { width: 14px; height: 14px; fill: currentColor; display: block; }
+
+  .seek-wrap {
+    flex: 1; min-width: 90px; display: flex; align-items: center; gap: 8px;
+  }
+  #playerSeek {
+    flex: 1; height: 5px; accent-color: var(--accent-2); cursor: pointer;
+  }
+  .player-more-wrap { position: relative; flex-shrink: 0; }
+  .player-more-menu {
+    position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 60;
+    min-width: 148px; padding: 5px;
+    background: var(--card-solid); border: 1px solid var(--card-border);
+    border-radius: 10px; box-shadow: var(--shadow);
+    display: none; flex-direction: column; gap: 2px;
+  }
+  .player-more-menu.open { display: flex; }
+  .player-more-item {
+    border: none; background: transparent; color: var(--text-1);
+    text-align: left; padding: 7px 10px; border-radius: 7px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .player-more-item:hover:not(:disabled) { background: var(--surface-2); color: var(--accent); }
+  .player-more-item:disabled { opacity: 0.4; cursor: not-allowed; }
+
   .player-meta {
     display: flex; align-items: center; justify-content: space-between;
     font-size: 11.5px; color: var(--text-2); flex-wrap: wrap; gap: 8px;
   }
 
-  /* ===== HISTORY ===== */
-  details.inspector {
-    background: var(--surface); border: 1px solid var(--card-border);
-    border-radius: var(--radius-sm); padding: 10px 13px; font-size: 12px;
+  /* ===== RIGHT-SIDE FULL-HEIGHT RESIZABLE HISTORY DRAWER ===== */
+  .history-edge-tab {
+    position: fixed;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 95;
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    border: 1px solid var(--card-border);
+    border-right: none;
+    border-radius: 12px 0 0 12px;
+    background: var(--card-solid);
+    color: var(--text-1);
+    padding: 14px 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: -6px 0 20px rgba(0, 0, 0, 0.14);
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
-  details.inspector summary { cursor: pointer; color: var(--text-2); font-weight: 600; user-select: none; }
+  .history-edge-tab:hover {
+    color: var(--accent);
+    border-color: var(--accent-2);
+  }
+
+  .history-backdrop {
+    position: fixed; inset: 0; z-index: 98;
+    background: rgba(0, 0, 0, 0.32); backdrop-filter: blur(2px);
+    opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
+  }
+  .history-backdrop.open { opacity: 1; pointer-events: auto; }
+
+  .history-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 105;
+    width: var(--history-width);
+    min-width: 280px;
+    max-width: 85vw;
+    background: var(--card-solid);
+    border-left: 1px solid var(--card-border);
+    box-shadow: -16px 0 44px rgba(0, 0, 0, 0.30);
+    transform: translateX(100%);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    display: flex;
+    flex-direction: column;
+  }
+  .history-drawer.open { transform: translateX(0); }
+  .history-drawer.resizing { transition: none; user-select: none; }
+
+  .history-resizer {
+    position: absolute;
+    left: -3px;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    cursor: ew-resize;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .history-resizer::after {
+    content: "";
+    width: 3px;
+    height: 44px;
+    border-radius: 3px;
+    background: var(--card-border);
+    transition: background 0.15s ease;
+  }
+  .history-resizer:hover::after,
+  .history-drawer.resizing .history-resizer::after {
+    background: var(--accent-2);
+  }
+
+  .history-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 15px 16px;
+    border-bottom: 1px solid var(--card-border);
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .history-sheet-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .history-sheet-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
   .hist-list {
-    margin-top: 9px; max-height: 190px; overflow-y: auto;
-    display: flex; flex-direction: column; gap: 6px;
+    flex: 1;
+    padding: 12px 16px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .hist-empty {
+    text-align: center;
+    color: var(--text-3);
+    font-size: 13px;
+    padding: 36px 10px;
   }
   .hist-item {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 7px 10px; border-radius: 8px; background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface);
     border: 1px solid var(--card-border);
   }
+  .hist-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
   .hist-text {
-    flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    color: var(--text-1); font-size: 12px;
+    flex: 1;
+    color: var(--text-1);
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 6.2em;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .hist-text:hover { color: var(--accent); }
+  .hist-btns {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .hist-edit-area {
+    width: 100%;
+    min-height: 92px;
+    resize: vertical;
+    background: var(--card-solid);
+    color: var(--text-1);
+    border: 1px solid var(--accent-2);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    line-height: 1.55;
+    font-family: inherit;
+    outline: none;
+  }
+  .hist-edit-bar {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
   }
 
   /* ===== STT PANEL ===== */
@@ -491,16 +759,20 @@
   .cue-card:hover { border-color: var(--accent-2); }
   .cue-time { font-size: 11px; font-family: ui-monospace, monospace; color: var(--accent-2); margin-bottom: 2px; }
 
+  audio.stt-preview {
+    width: 100%; height: 36px; filter: var(--audio-filter); border-radius: 8px;
+  }
+
   /* ===== RIGHT SLIDE-IN SETTINGS DRAWER ===== */
   .drawer-backdrop {
-    position: fixed; inset: 0; z-index: 100;
+    position: fixed; inset: 0; z-index: 110;
     background: rgba(0, 0, 0, 0.48); backdrop-filter: blur(4px);
     opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
   }
   .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
 
   .drawer {
-    position: fixed; top: 0; right: 0; bottom: 0; z-index: 110;
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 120;
     width: min(460px, 94vw);
     background: var(--card-solid); border-left: 1px solid var(--card-border);
     box-shadow: -16px 0 48px rgba(0, 0, 0, 0.35);
@@ -545,7 +817,7 @@
   .hint { font-size: 11.5px; color: var(--text-3); line-height: 1.45; }
 
   .toast {
-    position: fixed; bottom: 20px; right: 20px; z-index: 130;
+    position: fixed; bottom: 20px; right: 20px; z-index: 140;
     background: var(--card-solid); border: 1px solid var(--accent-2); color: var(--text-1);
     padding: 10px 15px; border-radius: 11px; font-size: 13px;
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
@@ -554,7 +826,7 @@
   .toast.show { opacity: 1; transform: translateY(0); }
 
   .spinner {
-    width: 15px; height: 15px; border: 2.5px solid rgba(255,255,255,0.3);
+    width: 17px; height: 17px; border: 2.5px solid rgba(255,255,255,0.32);
     border-top-color: #fff; border-radius: 50%; animation: spin 0.7s linear infinite; display: inline-block;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -627,8 +899,11 @@
             <button class="link-btn" id="btnClearText" data-i18n="clearBtn">Clear</button>
           </div>
         </div>
-        <textarea id="ttsInput" placeholder="Enter text here... (Ctrl+Enter to synthesize)"></textarea>
-        <div id="ttsHighlightBox" aria-live="polite"></div>
+        <div class="editor-body">
+          <textarea id="ttsInput" placeholder="Enter text here... (Ctrl+Enter to synthesize)"></textarea>
+          <div id="ttsHighlightBox" aria-live="polite"></div>
+          <button class="fab-synth state-synth" id="btnFabSynth" type="button" title="Synthesize / Play / Pause"></button>
+        </div>
       </div>
 
       <div class="controls-grid">
@@ -664,14 +939,6 @@
         </label>
       </div>
 
-      <div class="btn-row">
-        <button class="btn btn-primary" id="btnSynthesize">
-          <span>▶</span><span data-i18n="synthBtn">Synthesize Speech</span>
-        </button>
-        <button class="btn btn-secondary" id="btnStopAudio" disabled>⏹ <span data-i18n="stopBtn">Stop</span></button>
-        <button class="btn btn-secondary" id="btnDownloadAudio" disabled>⬇ <span data-i18n="downloadBtn">Download</span></button>
-      </div>
-
       <div class="player-card">
         <div class="viz-toolbar">
           <span data-i18n="vizLabel">Waveform Visualizer</span>
@@ -684,28 +951,39 @@
           </div>
         </div>
         <canvas id="visualizer" width="760" height="68"></canvas>
+
+        <audio id="ttsAudio" preload="auto" style="display:none"></audio>
+
         <div class="player-controls">
+          <button class="p-icon-btn primary" id="btnPlayerPlay" disabled title="Play / Pause"></button>
+          <button class="p-icon-btn" id="btnStopAudio" disabled title="Stop"></button>
           <button class="btn btn-secondary btn-sm" id="btnSkipBack" disabled>-5s</button>
-          <audio id="ttsAudio" controls preload="auto"></audio>
+          <div class="seek-wrap">
+            <input type="range" id="playerSeek" min="0" max="1000" value="0" disabled />
+          </div>
           <button class="btn btn-secondary btn-sm" id="btnSkipFwd" disabled>+5s</button>
-          <select id="playbackRateSel" style="width:auto;padding:5px 8px;font-size:12px" title="Player Speed">
+          <select id="playbackRateSel" style="width:auto;padding:5px 7px;font-size:12px" title="Player Speed">
             <option value="0.75">0.75x</option>
             <option value="1" selected>1.0x</option>
             <option value="1.25">1.25x</option>
             <option value="1.5">1.5x</option>
             <option value="2">2.0x</option>
           </select>
+          <div class="player-more-wrap" id="playerMoreWrap">
+            <button class="p-icon-btn" id="btnPlayerMore" title="More options">⋯</button>
+            <div class="player-more-menu" id="playerMoreMenu">
+              <button class="player-more-item" id="btnDownloadAudio" disabled>
+                <span>⬇</span><span data-i18n="downloadBtn">Download</span>
+              </button>
+            </div>
+          </div>
         </div>
+
         <div class="player-meta">
           <span id="ttsStats" data-i18n="ttsStatsIdle">Ready · Click any highlighted word to seek</span>
           <span id="ttsTimecode">00:00.0 / 00:00.0</span>
         </div>
       </div>
-
-      <details class="inspector" id="histInspector">
-        <summary>🕘 <span data-i18n="histSummary">Session History</span> (<span id="histCount">0</span>)</summary>
-        <div class="hist-list" id="histList"></div>
-      </details>
     </section>
 
     <!-- RIGHT PANEL: SPEECH-TO-TEXT & SUBTITLES -->
@@ -736,7 +1014,7 @@
         </div>
       </div>
 
-      <audio id="sttPreviewAudio" controls style="display:none"></audio>
+      <audio id="sttPreviewAudio" class="stt-preview" controls style="display:none"></audio>
 
       <button class="btn btn-primary" id="btnTranscribe" disabled>
         <span>⚡</span><span data-i18n="transcribeBtn">Transcribe &amp; Generate Subtitles</span>
@@ -766,6 +1044,30 @@
       </div>
     </section>
   </main>
+
+  <!-- RIGHT-SIDE FULL-HEIGHT RESIZABLE HISTORY DRAWER -->
+  <button class="history-edge-tab" id="btnHistoryTab" type="button" title="Open History">
+    <span>🕘</span>
+    <span data-i18n="histSummary">History</span>
+    <span>(<span id="histCount">0</span>)</span>
+  </button>
+  <div class="history-backdrop" id="historyBackdrop"></div>
+  <aside class="history-drawer" id="historyDrawer" role="dialog" aria-label="Session History">
+    <div class="history-resizer" id="historyResizer" title="Drag to resize"></div>
+    <div class="history-sheet-header">
+      <div class="history-sheet-title">
+        <span>🕘</span>
+        <span data-i18n="histSummary">History</span>
+        <span>(<span id="histCountHeader">0</span>)</span>
+      </div>
+      <div class="history-sheet-actions">
+        <button class="btn btn-secondary btn-sm" id="btnSaveCurrentHist" type="button">＋ <span data-i18n="saveCurrentBtn">Save Current</span></button>
+        <button class="btn btn-secondary btn-sm" id="btnClearAllHist" type="button" data-i18n="clearBtn">Clear</button>
+        <button class="icon-btn" id="btnCloseHistory" type="button" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="hist-list" id="histList"></div>
+  </aside>
 
   <!-- RIGHT SLIDE-IN SETTINGS DRAWER -->
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
@@ -811,9 +1113,9 @@
       <div class="drawer-section">
         <h4 data-i18n="secAppearance">Display &amp; Playback</h4>
         <div class="field">
-          <label for="setHlFontSize"><span data-i18n="hlFontLabel">Highlight Font Size</span><span id="setHlFontVal">17px</span></label>
+          <label for="setHlFontSize"><span data-i18n="hlFontLabel">Editor &amp; Highlight Font Size</span><span id="setHlFontVal">16px</span></label>
           <div class="slider-wrap">
-            <input type="range" id="setHlFontSize" min="14" max="26" step="1" value="17" />
+            <input type="range" id="setHlFontSize" min="13" max="26" step="1" value="16" />
           </div>
         </div>
         <div class="field">
@@ -845,12 +1147,17 @@
 
 <script>
 const STORAGE_KEY = "audio_workspace_settings_v3";
+const HISTORY_STORAGE_KEY = "audio_workspace_history_v1";
 
-// All 9 supported TTS locales with country flags, default voices, and STT codes
+const SVG_PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+const SVG_PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+const SVG_STOP = '<svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>';
+
 const SUPPORTED_LOCALES = {
   "en-us": { flag: "🇺🇸", name: "English (US)", defaultVoice: "af_heart", sttCode: "en" },
   "en-gb": { flag: "🇬🇧", name: "English (UK)", defaultVoice: "bf_emma", sttCode: "en" },
-  "cmn":   { flag: "🇹🇼", name: "中文 (Mandarin)", defaultVoice: "zf_xiaoxiao", sttCode: "zh" },
+  "zh-cn": { flag: "🇨🇳", name: "简体中文 (Mandarin)", defaultVoice: "zf_xiaoxiao", sttCode: "zh", voiceLang: "cmn" },
+  "cmn":   { flag: "🇹🇼", name: "繁體中文 (Mandarin)", defaultVoice: "zf_xiaoxiao", sttCode: "zh", voiceLang: "cmn" },
   "ja":    { flag: "🇯🇵", name: "日本語 (Japanese)", defaultVoice: "jf_alpha", sttCode: "ja" },
   "es":    { flag: "🇪🇸", name: "Español", defaultVoice: "ef_dora", sttCode: "es" },
   "fr-fr": { flag: "🇫🇷", name: "Français", defaultVoice: "ff_siwis", sttCode: "fr" },
@@ -861,7 +1168,7 @@ const SUPPORTED_LOCALES = {
 
 const STT_LANG_CATALOG = [
   { code: "en",   label: "🇺🇸 English" },
-  { code: "zh",   label: "🇹🇼 中文 (Mandarin)" },
+  { code: "zh",   label: "🇨🇳 / 🇹🇼 中文 (Mandarin)" },
   { code: "ja",   label: "🇯🇵 日本語 (Japanese)" },
   { code: "es",   label: "🇪🇸 Español" },
   { code: "fr",   label: "🇫🇷 Français" },
@@ -881,9 +1188,10 @@ const I18N = {
     modeEdit: "✎ Edit Text", modeLive: "✨ Live Highlight",
     clearBtn: "Clear", voiceLabel: "Voice", speedLabel: "Speed", formatLabel: "Format",
     autoPlayLabel: "Auto-play & Live Highlight", loopLabel: "Loop",
-    synthBtn: "Synthesize Speech", stopBtn: "Stop", downloadBtn: "Download",
+    synthBtn: "Synthesize Speech", downloadBtn: "Download",
     vizLabel: "Waveform Visualizer", ttsStatsIdle: "Ready · Click any highlighted word to seek",
-    histSummary: "Session History", sttTitle: "Speech-to-Text & Subtitles",
+    histSummary: "History", saveCurrentBtn: "Save Current",
+    sttTitle: "Speech-to-Text & Subtitles",
     sttDesc: "Drag & drop · Mic record · Transcript · Timeline Cues · SRT · WebVTT",
     dropTitle: "Drop audio/video file here, or click to browse",
     dropSub: "Supports MP3, WAV, M4A, MP4, WebM, OGG, FLAC",
@@ -894,7 +1202,7 @@ const I18N = {
     apiHint: "Leave Base URL and API Key blank for same-origin access. Click Test Connection to verify the endpoint and fetch available models.",
     apiUrlLabel: "API Base URL (optional)", apiKeyLabel: "API Key (Bearer Token, optional)",
     testConnBtn: "Test Connection & Load Models", ttsModelLabel: "TTS Model", sttModelLabel: "STT Model",
-    secAppearance: "Display & Playback", hlFontLabel: "Highlight Font Size", vizPalLabel: "Waveform Color Palette",
+    secAppearance: "Display & Playback", hlFontLabel: "Editor & Highlight Font Size", vizPalLabel: "Waveform Color Palette",
     secRules: "Server Rules Status", saveBtn: "💾 Save", resetBtn: "↺ Reset",
   },
   "en-gb": {
@@ -903,13 +1211,37 @@ const I18N = {
     modeEdit: "✎ Edit Text", modeLive: "✨ Live Highlight",
     clearBtn: "Clear", voiceLabel: "Voice", speedLabel: "Speed", formatLabel: "Format",
     autoPlayLabel: "Auto-play & Live Highlight", loopLabel: "Loop",
-    synthBtn: "Synthesise Speech", stopBtn: "Stop", downloadBtn: "Download",
+    synthBtn: "Synthesise Speech", downloadBtn: "Download",
     vizLabel: "Waveform Visualiser", ttsStatsIdle: "Ready · Click any highlighted word to seek",
-    histSummary: "Session History", sttTitle: "Speech-to-Text & Subtitles",
+    histSummary: "History", saveCurrentBtn: "Save Current",
+    sttTitle: "Speech-to-Text & Subtitles",
     recBtn: "🎤 Record Mic", transcribeBtn: "Transcribe & Generate Subtitles",
     tabTranscript: "Transcript", tabCues: "Timeline Cues",
     copyBtn: "Copy", sendTtsBtn: "Send to TTS", settingsTitle: "⚙️ Settings",
     saveBtn: "💾 Save", resetBtn: "↺ Reset",
+  },
+  "zh-cn": {
+    settingsBtn: "设置", ttsTitle: "文字转语音 (TTS)",
+    ttsDesc: "分句队列流式播放 · 逐字同步高亮 · 彩色波形显示",
+    modeEdit: "✎ 编辑文本", modeLive: "✨ Live Highlight",
+    clearBtn: "清空", voiceLabel: "语音角色", speedLabel: "语速", formatLabel: "格式",
+    autoPlayLabel: "合成后自动播放并逐字高亮", loopLabel: "循环播放",
+    synthBtn: "Synthesize Speech", downloadBtn: "下载音频",
+    vizLabel: "彩色波形显示", ttsStatsIdle: "就绪 · 点击任一高亮字词可跳转播放",
+    histSummary: "History", saveCurrentBtn: "保存当前文本",
+    sttTitle: "语音转文字与字幕 (STT)",
+    sttDesc: "拖拽上传 · 麦克风录音 · Transcript · Timeline Cues · SRT · WebVTT",
+    dropTitle: "拖拽音频 / 视频文件至此，或点击选择",
+    dropSub: "支持 MP3, WAV, M4A, MP4, WebM, OGG, FLAC",
+    recBtn: "🎤 麦克风录音", transcribeBtn: "开始转录并生成字幕",
+    tabTranscript: "纯文本", tabCues: "时间轴字幕",
+    sttIdle: "尚未转录", copyBtn: "复制", sendTtsBtn: "送到左侧 TTS",
+    settingsTitle: "⚙️ 详细设置", secApi: "API 连接设置",
+    apiHint: "留空代表使用同源端点（免输入 Key）。点击测试连接可验证端点并加载可用模型。",
+    apiUrlLabel: "API Base URL（选填）", apiKeyLabel: "API Key（Bearer Token，选填）",
+    testConnBtn: "测试连接并加载模型", ttsModelLabel: "TTS 模型", sttModelLabel: "STT 模型",
+    secAppearance: "显示与播放", hlFontLabel: "编辑与高亮字体大小", vizPalLabel: "波形配色",
+    secRules: "服务器规则状态", saveBtn: "💾 保存设置", resetBtn: "↺ 重置",
   },
   "cmn": {
     settingsBtn: "設定", ttsTitle: "文字轉語音 (TTS)",
@@ -917,9 +1249,10 @@ const I18N = {
     modeEdit: "✎ 編輯文本", modeLive: "✨ Live Highlight",
     clearBtn: "清空", voiceLabel: "語音角色", speedLabel: "語速", formatLabel: "格式",
     autoPlayLabel: "合成後自動播放並逐字高亮", loopLabel: "循環播放",
-    synthBtn: "開始合成語音", stopBtn: "停止", downloadBtn: "下載",
+    synthBtn: "Synthesize Speech", downloadBtn: "下載音訊",
     vizLabel: "彩色波形顯示", ttsStatsIdle: "就緒 · 點擊任一高亮字詞可跳轉播放",
-    histSummary: "本次合成歷史", sttTitle: "語音轉文字與字幕 (STT)",
+    histSummary: "History", saveCurrentBtn: "儲存目前文字",
+    sttTitle: "語音轉文字與字幕 (STT)",
     sttDesc: "拖曳上傳 · 麥克風錄音 · Transcript · Timeline Cues · SRT · WebVTT",
     dropTitle: "拖曳音訊 / 影片檔案至此，或點擊選擇",
     dropSub: "支援 MP3, WAV, M4A, MP4, WebM, OGG, FLAC",
@@ -930,7 +1263,7 @@ const I18N = {
     apiHint: "留空代表使用同源端點（免輸入 Key）。點擊測試連線可驗證端點並載入可用模型。",
     apiUrlLabel: "API Base URL（選填）", apiKeyLabel: "API Key（Bearer Token，選填）",
     testConnBtn: "測試連線並載入模型", ttsModelLabel: "TTS 模型", sttModelLabel: "STT 模型",
-    secAppearance: "顯示與播放", hlFontLabel: "高亮字體大小", vizPalLabel: "波形配色",
+    secAppearance: "顯示與播放", hlFontLabel: "編輯與高亮字體大小", vizPalLabel: "波形配色",
     secRules: "伺服器規則狀態", saveBtn: "💾 儲存設定", resetBtn: "↺ 重設",
   },
   "ja": {
@@ -938,8 +1271,8 @@ const I18N = {
     modeEdit: "✎ テキスト編集", modeLive: "✨ Live Highlight",
     clearBtn: "クリア", voiceLabel: "音声", speedLabel: "速度", formatLabel: "形式",
     autoPlayLabel: "自動再生＆ライブハイライト", loopLabel: "ループ",
-    synthBtn: "音声を合成", stopBtn: "停止", downloadBtn: "保存",
-    vizLabel: "波形ビジュアライザー", histSummary: "セッション履歴",
+    synthBtn: "音声を合成", downloadBtn: "保存",
+    vizLabel: "波形ビジュアライザー", histSummary: "History", saveCurrentBtn: "現在のテキストを保存",
     sttTitle: "音声文字起こし＆字幕 (STT)",
     dropTitle: "音声/動画ファイルをドロップ、またはクリックして選択",
     recBtn: "🎤 マイク録音", transcribeBtn: "文字起こし＆字幕生成",
@@ -952,7 +1285,7 @@ const I18N = {
     settingsBtn: "Ajustes", ttsTitle: "Texto a Voz (TTS)",
     modeEdit: "✎ Editar", modeLive: "✨ Live Highlight", clearBtn: "Limpiar",
     voiceLabel: "Voz", speedLabel: "Velocidad", formatLabel: "Formato",
-    synthBtn: "Sintetizar Voz", stopBtn: "Detener", downloadBtn: "Descargar",
+    synthBtn: "Sintetizar Voz", downloadBtn: "Descargar", histSummary: "History",
     sttTitle: "Voz a Texto y Subtítulos (STT)", recBtn: "🎤 Grabar",
     transcribeBtn: "Transcribir y Generar Subtítulos", copyBtn: "Copiar", sendTtsBtn: "Enviar a TTS",
     settingsTitle: "⚙️ Ajustes", testConnBtn: "Probar Conexión", saveBtn: "💾 Guardar", resetBtn: "↺ Restablecer",
@@ -961,7 +1294,7 @@ const I18N = {
     settingsBtn: "Paramètres", ttsTitle: "Synthèse Vocale (TTS)",
     modeEdit: "✎ Éditer", modeLive: "✨ Live Highlight", clearBtn: "Effacer",
     voiceLabel: "Voix", speedLabel: "Vitesse", formatLabel: "Format",
-    synthBtn: "Synthétiser", stopBtn: "Arrêter", downloadBtn: "Télécharger",
+    synthBtn: "Synthétiser", downloadBtn: "Télécharger", histSummary: "History",
     sttTitle: "Reconnaissance Vocale & Sous-titres", recBtn: "🎤 Enregistrer",
     transcribeBtn: "Transcrire et Générer Sous-titres", copyBtn: "Copier", sendTtsBtn: "Envoyer vers TTS",
     settingsTitle: "⚙️ Paramètres", testConnBtn: "Tester Connexion", saveBtn: "💾 Enregistrer", resetBtn: "↺ Réinitialiser",
@@ -970,7 +1303,7 @@ const I18N = {
     settingsBtn: "Impostazioni", ttsTitle: "Sintesi Vocale (TTS)",
     modeEdit: "✎ Modifica", modeLive: "✨ Live Highlight", clearBtn: "Pulisci",
     voiceLabel: "Voce", speedLabel: "Velocità", formatLabel: "Formato",
-    synthBtn: "Sintetizza Voce", stopBtn: "Ferma", downloadBtn: "Scarica",
+    synthBtn: "Sintetizza Voce", downloadBtn: "Scarica", histSummary: "History",
     sttTitle: "Trascrizione Audio e Sottotitoli", recBtn: "🎤 Registra",
     transcribeBtn: "Trascrivi e Genera Sottotitoli", copyBtn: "Copia", sendTtsBtn: "Invia a TTS",
     settingsTitle: "⚙️ Impostazioni", testConnBtn: "Test Connessione", saveBtn: "💾 Salva", resetBtn: "↺ Ripristina",
@@ -979,7 +1312,7 @@ const I18N = {
     settingsBtn: "Configurações", ttsTitle: "Texto para Voz (TTS)",
     modeEdit: "✎ Editar", modeLive: "✨ Live Highlight", clearBtn: "Limpar",
     voiceLabel: "Voz", speedLabel: "Velocidade", formatLabel: "Formato",
-    synthBtn: "Sintetizar Voz", stopBtn: "Parar", downloadBtn: "Baixar",
+    synthBtn: "Sintetizar Voz", downloadBtn: "Baixar", histSummary: "History",
     sttTitle: "Voz para Texto e Legendas", recBtn: "🎤 Gravar",
     transcribeBtn: "Transcrever e Gerar Legendas", copyBtn: "Copiar", sendTtsBtn: "Enviar para TTS",
     settingsTitle: "⚙️ Configurações", testConnBtn: "Testar Conexão", saveBtn: "💾 Salvar", resetBtn: "↺ Redefinir",
@@ -988,7 +1321,7 @@ const I18N = {
     settingsBtn: "सेटिंग्स", ttsTitle: "टेक्स्ट-टू-स्पीच (TTS)",
     modeEdit: "✎ संपादन", modeLive: "✨ Live Highlight", clearBtn: "साफ़ करें",
     voiceLabel: "आवाज़", speedLabel: "गति", formatLabel: "फ़ॉर्मेट",
-    synthBtn: "ऑडियो बनाएं", stopBtn: "रोकें", downloadBtn: "डाउनलोड",
+    synthBtn: "ऑडियो बनाएं", downloadBtn: "डाउनलोड", histSummary: "History",
     sttTitle: "स्पीच-टू-टेक्स्ट और सबटाइटल", recBtn: "🎤 रिकॉर्ड",
     transcribeBtn: "ट्रांसक्राइब और सबटाइटल बनाएं", copyBtn: "कॉपी", sendTtsBtn: "TTS में भेजें",
     settingsTitle: "⚙️ सेटिंग्स", testConnBtn: "कनेक्शन जांचें", saveBtn: "💾 सहेजें", resetBtn: "↺ रीसेट",
@@ -1004,8 +1337,13 @@ const state = {
   queue: [],
   queueRunId: 0,
   currentSegIdx: -1,
-  activeTokIdx: -1,
+  activeTokKey: "",
+  mergedTrack: null,
+  usingMergedTrack: false,
+  textDirty: true,
+  isSynthesizing: false,
   history: [],
+  editingHistId: null,
   audioCtx: null,
   analyser: null,
   mediaSource: null,
@@ -1023,11 +1361,9 @@ const state = {
 function loadSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      state.settings = { ...window.DEFAULT_SETTINGS, ...JSON.parse(raw) };
-    } else {
-      state.settings = { ...window.DEFAULT_SETTINGS };
-    }
+    state.settings = raw
+      ? { ...window.DEFAULT_SETTINGS, ...JSON.parse(raw) }
+      : { ...window.DEFAULT_SETTINGS };
   } catch {
     state.settings = { ...window.DEFAULT_SETTINGS };
   }
@@ -1035,6 +1371,31 @@ function loadSettings() {
 
 function saveSettingsToStorage() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings));
+}
+
+function loadHistoryFromStorage() {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        state.history = parsed.filter((x) => x && typeof x.text === "string").map((x) => ({
+          id: x.id || `h_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          text: x.text,
+          sentences: null,
+        }));
+      }
+    }
+  } catch {
+    state.history = [];
+  }
+}
+
+function saveHistoryToStorage() {
+  try {
+    const serializable = state.history.map((x) => ({ id: x.id, text: x.text }));
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(serializable));
+  } catch {}
 }
 
 function showToast(msg) {
@@ -1100,6 +1461,9 @@ function applyThemeAndMode() {
   document.documentElement.setAttribute("data-mode", state.settings.mode);
   document.documentElement.setAttribute("data-theme", state.settings.theme);
   document.documentElement.style.setProperty("--hl-font-size", `${state.settings.hlFontSize}px`);
+  const hw = Math.max(280, Math.min(Math.round(window.innerWidth * 0.85), Number(state.settings.historyWidth) || 380));
+  document.documentElement.style.setProperty("--history-width", `${hw}px`);
+
   document.title = window.DEFAULT_SETTINGS.pageTitle;
   $("brandTitle").textContent = window.DEFAULT_SETTINGS.pageTitle;
   $("brandSub").textContent = window.DEFAULT_SETTINGS.brandSub;
@@ -1127,6 +1491,7 @@ function applyI18n(langCode) {
     const key = el.getAttribute("data-i18n");
     if (dict[key] || base[key]) el.textContent = dict[key] || base[key];
   });
+  updateFabState();
 }
 
 function buildLangMenu() {
@@ -1145,24 +1510,24 @@ function buildLangMenu() {
   });
 }
 
-// Reorder TTS Voices: 1st = Selected UI language, 2nd = English (en-us), then remaining
 function populateVoicesDropdown(targetLang) {
   const sel = $("voiceSelect");
   sel.innerHTML = "";
   const groups = {};
   state.voices.forEach((v) => { (groups[v.language] ||= []).push(v); });
 
+  const voiceLang = SUPPORTED_LOCALES[targetLang]?.voiceLang || targetLang;
   const order = [];
-  if (groups[targetLang]) order.push(targetLang);
-  if (targetLang !== "en-us" && groups["en-us"]) order.push("en-us");
-  if (targetLang !== "en-gb" && groups["en-gb"]) order.push("en-gb");
+  if (groups[voiceLang]) order.push(voiceLang);
+  if (voiceLang !== "en-us" && groups["en-us"]) order.push("en-us");
+  if (voiceLang !== "en-gb" && groups["en-gb"]) order.push("en-gb");
   Object.keys(groups).forEach((k) => { if (!order.includes(k)) order.push(k); });
 
   const defaultVoice = SUPPORTED_LOCALES[targetLang]?.defaultVoice || "af_heart";
 
   order.forEach((lang) => {
     const og = document.createElement("optgroup");
-    const loc = SUPPORTED_LOCALES[lang];
+    const loc = (lang === voiceLang ? SUPPORTED_LOCALES[targetLang] : null) || SUPPORTED_LOCALES[lang];
     og.label = loc ? `${loc.flag} ${loc.name}` : lang;
     groups[lang].forEach((v) => {
       const opt = document.createElement("option");
@@ -1176,7 +1541,6 @@ function populateVoicesDropdown(targetLang) {
   $("voiceCount").textContent = `${state.voices.length} voices`;
 }
 
-// Reorder STT Languages: 1st = Selected UI language, 2nd = English, 3rd = Auto Detect, then others
 function populateSttLangDropdown(targetLang) {
   const sel = $("sttLangSelect");
   sel.innerHTML = "";
@@ -1235,6 +1599,7 @@ function onLanguageChange(newLang, save = true) {
   applyI18n(newLang);
   populateVoicesDropdown(newLang);
   populateSttLangDropdown(newLang);
+  markTextDirty();
   if (save) saveSettingsToStorage();
 }
 
@@ -1242,20 +1607,89 @@ function updateCharCounter() {
   $("charCounter").textContent = `${$("ttsInput").value.length} chars`;
 }
 
-function setEditorMode(mode) {
-  const isLive = mode === "live";
-  $("btnModeEdit").classList.toggle("active", !isLive);
-  $("btnModeLive").classList.toggle("active", isLive);
-  $("ttsInput").classList.toggle("hidden", isLive);
-  $("ttsHighlightBox").classList.toggle("visible", isLive);
+// Keep Edit Text & Live Highlight box heights identically synchronized
+function syncEditorHeights(source) {
+  const inp = $("ttsInput");
+  const hl = $("ttsHighlightBox");
+  const h = source.offsetHeight;
+  if (h >= 200) {
+    inp.style.height = `${h}px`;
+    hl.style.height = `${h}px`;
+  }
 }
 
-// ===== SENTENCE SPLITTING & JS WEIGHTED HIGHLIGHT ESTIMATION =====
+function setEditorMode(mode) {
+  const isLive = mode === "live";
+  const inp = $("ttsInput");
+  const hl = $("ttsHighlightBox");
+  if (isLive && !inp.classList.contains("hidden")) {
+    syncEditorHeights(inp);
+  } else if (!isLive && hl.classList.contains("visible")) {
+    syncEditorHeights(hl);
+  }
+  $("btnModeEdit").classList.toggle("active", !isLive);
+  $("btnModeLive").classList.toggle("active", isLive);
+  inp.classList.toggle("hidden", isLive);
+  hl.classList.toggle("visible", isLive);
+}
+
+// ===== FLOATING ACTION BUTTON & PLAYER BUTTONS STATE =====
+function updateFabState() {
+  const btn = $("btnFabSynth");
+  const playerPlay = $("btnPlayerPlay");
+  const audio = $("ttsAudio");
+  const isPlaying = !audio.paused && !audio.ended && !!audio.src;
+
+  playerPlay.innerHTML = isPlaying ? SVG_PAUSE : SVG_PLAY;
+
+  if (state.isSynthesizing) {
+    btn.disabled = true;
+    btn.className = "fab-synth state-circle";
+    btn.innerHTML = '<span class="spinner"></span>';
+    return;
+  }
+
+  btn.disabled = false;
+  if (state.textDirty || !state.queue.length) {
+    const label = I18N[state.settings.uiLang]?.synthBtn || "Synthesize Speech";
+    btn.className = "fab-synth state-synth";
+    btn.innerHTML = `${SVG_PLAY}<span>${escapeHtml(label)}</span>`;
+  } else if (isPlaying) {
+    btn.className = "fab-synth state-circle";
+    btn.innerHTML = SVG_PAUSE;
+  } else {
+    btn.className = "fab-synth state-circle";
+    btn.innerHTML = SVG_PLAY;
+  }
+}
+
+function markTextDirty() {
+  state.textDirty = true;
+  updateFabState();
+}
+
+function setPlayerControlsEnabled(enabled) {
+  $("btnPlayerPlay").disabled = !enabled;
+  $("btnStopAudio").disabled = !enabled;
+  $("btnSkipBack").disabled = !enabled;
+  $("btnSkipFwd").disabled = !enabled;
+  $("playerSeek").disabled = !enabled;
+  $("btnDownloadAudio").disabled = !enabled;
+}
+
+// ===== HYBRID STREAMING + BACKGROUND MERGE + SPOKEN-WEIGHT HIGHLIGHT =====
+const ABBR_DOT_PROTECT_RE = /(?<![A-Za-z])(Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|sq|ft|vs|No|Fig|Inc|Ltd|Co|[A-Z])\.(?=\s)/gi;
+
 function splitTextIntoSentences(rawText) {
-  const lines = rawText.replace(/\r\n/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
+  const cleaned = rawText.replace(/\r\n/g, "\n").replace(/```[\s\S]*?```/g, "\n");
+  const lines = cleaned.split("\n").map((l) => l.trim()).filter(Boolean);
   const sentences = [];
   lines.forEach((line, lineIdx) => {
-    const parts = line.split(/(?<=[.!?。！？；;])\s+/).map((p) => p.trim()).filter(Boolean);
+    const protectedLine = line.replace(ABBR_DOT_PROTECT_RE, "$1\uE000");
+    const parts = protectedLine
+      .split(/(?<=[.!?。！？；;])\s+/)
+      .map((p) => p.replace(/\uE000/g, ".").trim())
+      .filter(Boolean);
     parts.forEach((part, pIdx) => {
       sentences.push({
         text: part,
@@ -1264,6 +1698,7 @@ function splitTextIntoSentences(rawText) {
         blob: null,
         url: null,
         duration: 0,
+        offset: 0,
         promise: null,
       });
     });
@@ -1271,37 +1706,200 @@ function splitTextIntoSentences(rawText) {
   return sentences;
 }
 
+function estimateEnglishSyllables(word) {
+  const w = word.toLowerCase().replace(/[^a-z]/g, "");
+  if (!w) return 0;
+  if (w.length <= 3) return 1;
+  const trimmed = w.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, "").replace(/^y/, "");
+  const matches = trimmed.match(/[aeiouy]{1,2}/g);
+  return Math.max(1, matches ? matches.length : 1);
+}
+
+function estimateTokenSpokenWeight(tok) {
+  // Strip pure markdown decorations & emojis (silent)
+  const stripped = tok
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
+    .replace(/^[#*_~`>]+|[#*_~`]+$/g, "")
+    .trim();
+
+  if (!stripped || /^[^A-Za-z0-9\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]+$/.test(stripped)) {
+    return 0.05;
+  }
+
+  // Markdown link/image: [Label](https://...)
+  const mdLink = stripped.match(/^!?\[([^\]]*)\]\(([^\)\s]+)\)$/);
+  if (mdLink) {
+    const labelW = mdLink[1] ? estimateTokenSpokenWeight(mdLink[1]) + 1.1 : 0;
+    const urlW = estimateTokenSpokenWeight(mdLink[2]);
+    return labelW + urlW;
+  }
+
+  // Full URL or bare domain/email
+  if (/^https?:\/\/|^www\.|@|\.(com|org|net|edu|gov|io|ai|co|dev|app|mp3|png|jpg)\b/i.test(stripped)) {
+    const parts = stripped.replace(/^https?:\/\//i, "").split(/([./:@_\-?=&])/).filter(Boolean);
+    let w = /^https:\/\//i.test(stripped) ? 9.5 : (/^http:\/\//i.test(stripped) ? 8.0 : 0);
+    for (const p of parts) {
+      if (p === "." || p === "/" || p === "@" || p === ":" || p === "-") w += 1.4;
+      else w += Math.max(1.2, estimateEnglishSyllables(p) * 1.05);
+    }
+    return w;
+  }
+
+  let w = 0;
+  const cjkChars = (stripped.match(/[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]/g) || []).length;
+  if (cjkChars > 0) {
+    w += cjkChars * 1.45;
+  }
+
+  // Extract Latin/Numeric sub-tokens
+  const latinParts = stripped.match(/[A-Za-z0-9]+/g) || [];
+  for (const part of latinParts) {
+    if (/^\d{5,}$/.test(part)) {
+      // 5+ digits read digit-by-digit (+ phone grouping pauses)
+      w += part.length * 1.55 + (part.length >= 10 ? 2.2 : 0);
+    } else if (/^\d+$/.test(part)) {
+      w += Math.max(1.3, part.length * 0.95);
+    } else if (/^[A-Z]{2,5}$/.test(part) || (/^[bcdfghjklmnpqrstvwxyz]{2,6}$/i.test(part) && !/^(mr|ms|dr|st|ft|lb|lbs|sq|sqft)$/i.test(part))) {
+      // Spelled initialism / random code
+      w += part.length * 1.55;
+    } else if (/^(sqft|ft|lb|lbs)$/i.test(part)) {
+      w += part.toLowerCase() === "sqft" ? 3.0 : 1.5;
+    } else {
+      w += 0.75 + estimateEnglishSyllables(part) * 0.95;
+    }
+  }
+
+  // Punctuation pauses
+  if (/[,，、:：]$/.test(stripped)) w += 1.1;
+  else if (/[.。!！?？;；]$/.test(stripped)) w += 2.0;
+  if (/[()（）\[\]【】/]/.test(stripped)) w += 0.6;
+
+  return Math.max(0.25, w);
+}
+
 function tokenizeForWeighting(text) {
-  const hasCjk = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]/.test(text);
-  const raw = hasCjk
-    ? (text.match(/(?:[A-Za-z0-9]+|[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF])(?:[，。！？、：；,.!?;:]+)?/g) || [text])
-    : text.split(/\s+/).filter(Boolean);
+  // Keep markdown links intact as a single clickable token; split mixed CJK/Latin cleanly
+  const tokenRe = /!?\[[^\]]*\]\([^\)\s]+\)|https?:\/\/[^\s<>()（）\[\]【】]+|[\w.%+\-]+@[\w.\-]+\.[A-Za-z]{2,}|[A-Za-z0-9][A-Za-z0-9'.\-:$%]*[A-Za-z0-9%.,!?;:]*|[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF][，。！？、：；,.!?;:]*|\S+/gu;
+  const raw = text.match(tokenRe) || [text];
+  const isCjkChar = (s) => /^[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]/.test(s);
 
   return raw.map((tok, i) => {
-    const coreLen = (tok.match(/[A-Za-z0-9\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]/g) || []).length;
-    let w = Math.max(1.0, hasCjk ? coreLen * 0.85 : coreLen);
-    if (/[,，、:：]$/.test(tok)) w += 0.65;
-    else if (/[.。!！?？;；]$/.test(tok)) w += 0.9;
+    const nextTok = raw[i + 1] || "";
+    const spaceAfter = i < raw.length - 1 && !(isCjkChar(tok) && isCjkChar(nextTok));
     return {
       text: tok,
-      weight: w,
-      start: 0,
-      end: 0,
-      spaceAfter: !hasCjk || i === raw.length - 1,
+      weight: estimateTokenSpokenWeight(tok),
+      localStart: 0,
+      localEnd: 0,
+      spaceAfter,
     };
   });
 }
 
-function assignTimingsFromDuration(seg, durationSec) {
+function assignLocalTimings(seg, durationSec) {
   seg.duration = Math.max(0.05, durationSec || 0.05);
   const totalW = seg.tokens.reduce((acc, t) => acc + t.weight, 0) || 1;
   let cursor = 0;
   seg.tokens.forEach((tok, idx) => {
     const d = seg.duration * (tok.weight / totalW);
-    tok.start = cursor;
-    tok.end = idx === seg.tokens.length - 1 ? seg.duration : cursor + d;
-    cursor = tok.end;
+    tok.localStart = cursor;
+    tok.localEnd = idx === seg.tokens.length - 1 ? seg.duration : cursor + d;
+    cursor = tok.localEnd;
   });
+}
+
+function encodeWavBlob(samples, sampleRate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  let off = 44;
+  for (let i = 0; i < samples.length; i++, off += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+async function mergeQueueInBackground(queue, voice, speed, fmt, runId) {
+  for (let i = 1; i < queue.length; i++) {
+    if (runId !== state.queueRunId) return;
+    await fetchSentenceBlob(queue[i], voice, speed, fmt);
+  }
+  if (runId !== state.queueRunId || queue.length <= 1) return;
+
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const decodeCtx = state.audioCtx || new AC();
+    const decoded = [];
+    for (const seg of queue) {
+      const ab = await seg.blob.arrayBuffer();
+      decoded.push(await decodeCtx.decodeAudioData(ab.slice(0)));
+    }
+    if (runId !== state.queueRunId) return;
+
+    const sr = decoded[0].sampleRate;
+    const totalSamples = decoded.reduce((sum, b) => sum + b.length, 0);
+    const mergedPcm = new Float32Array(totalSamples);
+    let sampleCursor = 0;
+    let timeCursor = 0;
+
+    decoded.forEach((buf, idx) => {
+      mergedPcm.set(buf.getChannelData(0), sampleCursor);
+      sampleCursor += buf.length;
+      // Preserve 0-based localStart/localEnd; only record seg.offset for unified mode!
+      assignLocalTimings(queue[idx], buf.duration);
+      queue[idx].offset = timeCursor;
+      timeCursor += buf.duration;
+    });
+
+    const wavBlob = encodeWavBlob(mergedPcm, sr);
+    state.mergedTrack = {
+      blob: wavBlob,
+      url: URL.createObjectURL(wavBlob),
+      duration: timeCursor,
+    };
+
+    const audio = $("ttsAudio");
+    if (audio.paused || audio.ended) {
+      await switchToMergedTrack(0, false, runId);
+    } else {
+      $("ttsStats").textContent = `Merged (${fmtTime(timeCursor)}) · Seamless switch on next sentence`;
+    }
+  } catch (err) {
+    console.warn("Background merge skipped:", err);
+  }
+}
+
+async function switchToMergedTrack(startTime = 0, autoPlay = true, runId = state.queueRunId) {
+  if (!state.mergedTrack || runId !== state.queueRunId) return;
+  state.usingMergedTrack = true;
+  const audio = $("ttsAudio");
+  audio.src = state.mergedTrack.url;
+  audio.playbackRate = parseFloat($("playbackRateSel").value);
+  await new Promise((resolve) => {
+    audio.onloadedmetadata = resolve;
+    audio.onerror = resolve;
+    audio.load();
+  });
+  if (runId !== state.queueRunId) return;
+  audio.currentTime = Math.max(0, Math.min(startTime, state.mergedTrack.duration));
+  $("ttsStats").textContent = `Unified Track · ${fmtTime(state.mergedTrack.duration)} · Click any word to seek`;
+  if (autoPlay) await audio.play().catch(() => {});
+  updateFabState();
+  syncLoop();
 }
 
 function renderQueueHighlight(queue) {
@@ -1332,6 +1930,9 @@ function renderQueueHighlight(queue) {
       currentLine.appendChild(span);
       if (tok.spaceAfter) currentLine.appendChild(document.createTextNode(" "));
     });
+    if (!seg.newLine && segIdx < queue.length - 1 && !queue[segIdx + 1].newLine) {
+      currentLine.appendChild(document.createTextNode(" "));
+    }
   });
 }
 
@@ -1362,10 +1963,15 @@ async function fetchSentenceBlob(seg, voice, speed, fmt) {
   return seg.promise;
 }
 
-async function playQueueSegment(segIdx, startOffset = 0, runId = state.queueRunId) {
+async function playQueueSegment(segIdx, startOffset = 0, runId = state.queueRunId, forcePlay = false) {
   if (runId !== state.queueRunId) return;
   const seg = state.queue[segIdx];
   if (!seg) return;
+
+  if (state.mergedTrack) {
+    await switchToMergedTrack(seg.offset + startOffset, forcePlay || $("chkAutoPlay").checked, runId);
+    return;
+  }
 
   const voice = $("voiceSelect").value;
   const speed = parseFloat($("speedRange").value);
@@ -1374,22 +1980,17 @@ async function playQueueSegment(segIdx, startOffset = 0, runId = state.queueRunI
   await fetchSentenceBlob(seg, voice, speed, fmt);
   if (runId !== state.queueRunId) return;
 
-  // Pre-fetch next sentence in background
-  if (state.queue[segIdx + 1]) {
-    fetchSentenceBlob(state.queue[segIdx + 1], voice, speed, fmt).catch(() => {});
-  }
-
+  state.usingMergedTrack = false;
   state.currentSegIdx = segIdx;
-  state.activeTokIdx = -1;
+  state.activeTokKey = "";
 
   const audio = $("ttsAudio");
   audio.src = seg.url;
   audio.playbackRate = parseFloat($("playbackRateSel").value);
-  audio.loop = false;
 
   await new Promise((resolve) => {
     audio.onloadedmetadata = () => {
-      assignTimingsFromDuration(seg, audio.duration);
+      assignLocalTimings(seg, audio.duration);
       resolve();
     };
     audio.onerror = () => resolve();
@@ -1401,25 +2002,36 @@ async function playQueueSegment(segIdx, startOffset = 0, runId = state.queueRunI
     audio.currentTime = startOffset;
   }
 
-  $("ttsStats").textContent = `Sentence ${segIdx + 1} / ${state.queue.length} · ${fmt.toUpperCase()}`;
-  if ($("chkAutoPlay").checked || startOffset > 0) {
+  $("ttsStats").textContent = `Sentence ${segIdx + 1} / ${state.queue.length}${state.queue.length > 1 ? " · Merging in background..." : ""}`;
+  if (forcePlay || $("chkAutoPlay").checked || startOffset > 0) {
     await audio.play().catch(() => {});
   }
+  updateFabState();
 }
 
 async function seekToSentenceToken(segIdx, tokIdx) {
   const seg = state.queue[segIdx];
   if (!seg) return;
+  const tok = seg.tokens[tokIdx];
+  if (state.mergedTrack) {
+    const targetTime = seg.offset + (tok ? tok.localStart : 0);
+    if (state.usingMergedTrack) {
+      const audio = $("ttsAudio");
+      audio.currentTime = Math.max(0, targetTime);
+      audio.play().catch(() => {});
+    } else {
+      await switchToMergedTrack(targetTime, true, state.queueRunId);
+    }
+    return;
+  }
   if (state.currentSegIdx === segIdx && seg.url) {
     const audio = $("ttsAudio");
-    audio.currentTime = Math.max(0, seg.tokens[tokIdx]?.start || 0);
+    audio.currentTime = Math.max(0, tok ? tok.localStart : 0);
     audio.play().catch(() => {});
   } else {
-    await playQueueSegment(segIdx, 0, state.queueRunId);
+    await playQueueSegment(segIdx, 0, state.queueRunId, true);
     const updatedTok = state.queue[segIdx]?.tokens[tokIdx];
-    if (updatedTok) {
-      $("ttsAudio").currentTime = Math.max(0, updatedTok.start);
-    }
+    if (updatedTok) $("ttsAudio").currentTime = Math.max(0, updatedTok.localStart);
   }
 }
 
@@ -1427,68 +2039,255 @@ async function synthesizeAndPlay() {
   const text = $("ttsInput").value.trim();
   if (!text) { showToast("Please enter text first"); return; }
 
+  const sentences = splitTextIntoSentences(text);
+  if (!sentences.length) { showToast("No speakable text found"); return; }
+
   ensureAudioVisualizer();
-  const btn = $("btnSynthesize");
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span><span>Synthesizing...</span>';
+  state.isSynthesizing = true;
+  state.mergedTrack = null;
+  state.usingMergedTrack = false;
+  updateFabState();
 
   const runId = ++state.queueRunId;
   const voice = $("voiceSelect").value;
   const speed = parseFloat($("speedRange").value);
   const fmt = $("fmtSelect").value;
-  const sentences = splitTextIntoSentences(text);
 
   try {
     const t0 = performance.now();
-    // Wait for first sentence output BEFORE switching to Live Highlight
     await fetchSentenceBlob(sentences[0], voice, speed, fmt);
     if (runId !== state.queueRunId) return;
 
     state.queue = sentences;
+    state.textDirty = false;
+    state.isSynthesizing = false;
     renderQueueHighlight(sentences);
-    setEditorMode("live");
+    if ($("chkAutoPlay").checked) setEditorMode("live");
 
-    $("btnStopAudio").disabled = false;
-    $("btnDownloadAudio").disabled = false;
-    $("btnSkipBack").disabled = false;
-    $("btnSkipFwd").disabled = false;
+    setPlayerControlsEnabled(true);
 
     const firstMs = Math.round(performance.now() - t0);
-    addHistoryItem({ text: text.slice(0, 80), voice, sentences, fmt });
+    addHistoryItem(text, sentences);
 
-    await playQueueSegment(0, 0, runId);
-    $("ttsStats").textContent = `Sentence 1 / ${sentences.length} · First audio ${firstMs}ms · ${fmt.toUpperCase()}`;
+    await playQueueSegment(0, 0, runId, true);
+    $("ttsStats").textContent = `Sentence 1 / ${sentences.length} · First audio ${firstMs}ms`;
+
+    if (sentences.length > 1) {
+      mergeQueueInBackground(sentences, voice, speed, fmt, runId);
+    }
   } catch (err) {
+    state.isSynthesizing = false;
     showToast("TTS Error: " + err.message);
   } finally {
-    btn.disabled = false;
-    btn.innerHTML = `<span>▶</span><span data-i18n="synthBtn">${I18N[state.settings.uiLang]?.synthBtn || "Synthesize Speech"}</span>`;
+    state.isSynthesizing = false;
+    updateFabState();
   }
 }
 
-function addHistoryItem(entry) {
-  state.history.unshift(entry);
-  if (state.history.length > 15) state.history.pop();
+async function togglePlayPauseExisting() {
+  const audio = $("ttsAudio");
+  if (!state.queue.length) return;
+  ensureAudioVisualizer();
+  if (!audio.paused && !audio.ended) {
+    audio.pause();
+  } else if (state.mergedTrack && state.usingMergedTrack) {
+    if (audio.ended) audio.currentTime = 0;
+    await audio.play().catch(() => {});
+  } else if (state.mergedTrack) {
+    await switchToMergedTrack(0, true, ++state.queueRunId);
+  } else if (audio.src && !audio.ended && state.currentSegIdx >= 0 && state.currentSegIdx < state.queue.length) {
+    await audio.play().catch(() => {});
+  } else {
+    await playQueueSegment(0, 0, ++state.queueRunId, true);
+  }
+  updateFabState();
+}
+
+function stopPlayback() {
+  state.queueRunId++;
+  const a = $("ttsAudio");
+  a.pause();
+  a.currentTime = 0;
+  if (!state.usingMergedTrack) state.currentSegIdx = -1;
+  $("playerSeek").value = 0;
+  $("ttsTimecode").textContent = `00:00.0 / ${fmtTime(a.duration || 0)}`;
+  cancelAnimationFrame(state.rafId);
+  drawVisualizerIdle();
+  document.querySelectorAll("#ttsHighlightBox .hl-tok").forEach((sp) => sp.classList.remove("active", "spoken"));
+  state.activeTokKey = "";
+  updateFabState();
+}
+
+// ===== SESSION HISTORY (PURE TEXT, EDIT / SAVE / DELETE) =====
+function addHistoryItem(text, sentences = null) {
+  const cleanText = text.trim();
+  if (!cleanText) return;
+  const existingIdx = state.history.findIndex((h) => h.text === cleanText);
+  if (existingIdx !== -1) {
+    const [item] = state.history.splice(existingIdx, 1);
+    if (sentences) item.sentences = sentences;
+    state.history.unshift(item);
+  } else {
+    state.history.unshift({
+      id: `h_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      text: cleanText,
+      sentences,
+    });
+  }
+  if (state.history.length > 30) state.history.pop();
+  saveHistoryToStorage();
+  renderHistoryList();
+}
+
+function renderHistoryList() {
   $("histCount").textContent = state.history.length;
+  $("histCountHeader").textContent = state.history.length;
   const list = $("histList");
   list.innerHTML = "";
+
+  if (!state.history.length) {
+    list.innerHTML = '<div class="hist-empty">No history records yet.</div>';
+    return;
+  }
+
   state.history.forEach((item) => {
-    const row = document.createElement("div");
-    row.className = "hist-item";
-    row.innerHTML = `
-      <span class="hist-text" title="${escapeHtml(item.text)}">[${item.voice}] ${escapeHtml(item.text)}</span>
-      <button class="btn btn-secondary btn-sm">▶</button>
-    `;
-    row.querySelector("button").addEventListener("click", async () => {
-      state.queueRunId++;
-      state.queue = item.sentences;
-      renderQueueHighlight(state.queue);
-      setEditorMode("live");
-      await playQueueSegment(0, 0, state.queueRunId);
-    });
-    list.appendChild(row);
+    const card = document.createElement("div");
+    card.className = "hist-item";
+
+    if (state.editingHistId === item.id) {
+      const ta = document.createElement("textarea");
+      ta.className = "hist-edit-area";
+      ta.value = item.text;
+
+      const bar = document.createElement("div");
+      bar.className = "hist-edit-bar";
+
+      const btnSave = document.createElement("button");
+      btnSave.className = "btn btn-primary btn-sm";
+      btnSave.style.flex = "0";
+      btnSave.textContent = "💾 Save";
+      btnSave.addEventListener("click", () => {
+        const nextText = ta.value.trim();
+        if (!nextText) { showToast("Text cannot be empty"); return; }
+        item.text = nextText;
+        item.sentences = null;
+        state.editingHistId = null;
+        saveHistoryToStorage();
+        renderHistoryList();
+        showToast("History updated");
+      });
+
+      const btnCancel = document.createElement("button");
+      btnCancel.className = "btn btn-secondary btn-sm";
+      btnCancel.textContent = "Cancel";
+      btnCancel.addEventListener("click", () => {
+        state.editingHistId = null;
+        renderHistoryList();
+      });
+
+      bar.append(btnCancel, btnSave);
+      card.append(ta, bar);
+    } else {
+      const row = document.createElement("div");
+      row.className = "hist-row";
+
+      const txtEl = document.createElement("div");
+      txtEl.className = "hist-text";
+      txtEl.textContent = item.text;
+      txtEl.title = "Click to load into editor";
+      txtEl.addEventListener("click", () => {
+        $("ttsInput").value = item.text;
+        updateCharCounter();
+        setEditorMode("edit");
+        markTextDirty();
+        closeHistoryDrawer();
+        showToast("Loaded into editor");
+      });
+
+      const btns = document.createElement("div");
+      btns.className = "hist-btns";
+
+      const btnPlay = document.createElement("button");
+      btnPlay.className = "btn btn-secondary btn-sm";
+      btnPlay.title = "Play";
+      btnPlay.textContent = "▶";
+      btnPlay.addEventListener("click", async () => {
+        $("ttsInput").value = item.text;
+        updateCharCounter();
+        closeHistoryDrawer();
+        markTextDirty();
+        await synthesizeAndPlay();
+      });
+
+      const btnEdit = document.createElement("button");
+      btnEdit.className = "btn btn-secondary btn-sm";
+      btnEdit.title = "Edit";
+      btnEdit.textContent = "✎";
+      btnEdit.addEventListener("click", () => {
+        state.editingHistId = item.id;
+        renderHistoryList();
+      });
+
+      const btnDel = document.createElement("button");
+      btnDel.className = "btn btn-secondary btn-sm";
+      btnDel.title = "Delete";
+      btnDel.textContent = "🗑";
+      btnDel.addEventListener("click", () => {
+        state.history = state.history.filter((h) => h.id !== item.id);
+        saveHistoryToStorage();
+        renderHistoryList();
+        showToast("Record deleted");
+      });
+
+      btns.append(btnPlay, btnEdit, btnDel);
+      row.append(txtEl, btns);
+      card.append(row);
+    }
+
+    list.appendChild(card);
   });
 }
+
+function openHistoryDrawer() {
+  $("historyBackdrop").classList.add("open");
+  $("historyDrawer").classList.add("open");
+}
+
+function closeHistoryDrawer() {
+  $("historyBackdrop").classList.remove("open");
+  $("historyDrawer").classList.remove("open");
+}
+
+// Drag-to-resize History drawer horizontally
+(function initHistoryResize() {
+  const resizer = $("historyResizer");
+  const drawer = $("historyDrawer");
+  let active = false;
+
+  resizer.addEventListener("pointerdown", (e) => {
+    active = true;
+    drawer.classList.add("resizing");
+    resizer.setPointerCapture(e.pointerId);
+  });
+
+  resizer.addEventListener("pointermove", (e) => {
+    if (!active) return;
+    const minW = 280;
+    const maxW = Math.round(window.innerWidth * 0.85);
+    const newW = Math.max(minW, Math.min(maxW, Math.round(window.innerWidth - e.clientX)));
+    state.settings.historyWidth = newW;
+    document.documentElement.style.setProperty("--history-width", `${newW}px`);
+  });
+
+  const endResize = () => {
+    if (!active) return;
+    active = false;
+    drawer.classList.remove("resizing");
+    saveSettingsToStorage();
+  };
+  resizer.addEventListener("pointerup", endResize);
+  resizer.addEventListener("pointercancel", endResize);
+})();
 
 // ===== COLORFUL WAVEFORM VISUALIZER =====
 function getVizGradient(ctx, w) {
@@ -1615,37 +2414,67 @@ function renderVisualizerFrame() {
   }
 }
 
+function updateHighlightAtTime(t) {
+  let activeSeg = state.currentSegIdx;
+  let found = -1;
+
+  if (state.usingMergedTrack) {
+    for (let s = 0; s < state.queue.length; s++) {
+      const seg = state.queue[s];
+      if (t >= seg.offset - 0.02 && t <= seg.offset + seg.duration + 0.03) {
+        activeSeg = s;
+        const localT = t - seg.offset;
+        for (let i = 0; i < seg.tokens.length; i++) {
+          if (localT >= seg.tokens[i].localStart - 0.02 && localT <= seg.tokens[i].localEnd + 0.03) {
+            found = i;
+            break;
+          }
+        }
+        break;
+      }
+    }
+  } else {
+    const seg = state.queue[state.currentSegIdx];
+    if (seg && seg.tokens.length) {
+      for (let i = 0; i < seg.tokens.length; i++) {
+        if (t >= seg.tokens[i].localStart - 0.02 && t <= seg.tokens[i].localEnd + 0.03) {
+          found = i;
+          break;
+        }
+      }
+    }
+  }
+
+  const tokKey = `${activeSeg}:${found}`;
+  if (tokKey !== state.activeTokKey) {
+    document.querySelectorAll("#ttsHighlightBox .hl-tok").forEach((sp) => {
+      const sIdx = parseInt(sp.dataset.seg, 10);
+      const tIdx = parseInt(sp.dataset.tok, 10);
+      sp.classList.remove("active");
+      if (sIdx < activeSeg || (sIdx === activeSeg && found >= 0 && tIdx < found)) {
+        sp.classList.add("spoken");
+      } else {
+        sp.classList.remove("spoken");
+      }
+      if (sIdx === activeSeg && tIdx === found) {
+        sp.classList.add("active");
+        sp.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+    state.activeTokKey = tokKey;
+  }
+}
+
 function syncLoop() {
   const audio = $("ttsAudio");
   const t = audio.currentTime || 0;
   const dur = audio.duration || 0;
   $("ttsTimecode").textContent = `${fmtTime(t)} / ${fmtTime(dur)}`;
-
-  const seg = state.queue[state.currentSegIdx];
-  if (seg && seg.tokens.length) {
-    let found = -1;
-    for (let i = 0; i < seg.tokens.length; i++) {
-      const tk = seg.tokens[i];
-      if (t >= tk.start - 0.02 && t <= tk.end + 0.03) { found = i; break; }
-    }
-    if (found !== state.activeTokIdx) {
-      document.querySelectorAll("#ttsHighlightBox .hl-tok").forEach((sp) => {
-        const sIdx = parseInt(sp.dataset.seg, 10);
-        const tIdx = parseInt(sp.dataset.tok, 10);
-        sp.classList.remove("active");
-        if (sIdx < state.currentSegIdx || (sIdx === state.currentSegIdx && found >= 0 && tIdx < found)) {
-          sp.classList.add("spoken");
-        } else {
-          sp.classList.remove("spoken");
-        }
-        if (sIdx === state.currentSegIdx && tIdx === found) {
-          sp.classList.add("active");
-          sp.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-      });
-      state.activeTokIdx = found;
-    }
+  if (dur > 0) {
+    $("playerSeek").value = Math.min(1000, Math.max(0, Math.round((t / dur) * 1000)));
   }
+
+  updateHighlightAtTime(t);
 
   if (state.analyser && !audio.paused) renderVisualizerFrame();
   if (!audio.paused && !audio.ended) state.rafId = requestAnimationFrame(syncLoop);
@@ -1717,9 +2546,13 @@ async function testConnectionAndLoadModels() {
 // ===== INIT =====
 async function initWorkspace() {
   loadSettings();
+  loadHistoryFromStorage();
   buildLangMenu();
   applyThemeAndMode();
   applyI18n(state.settings.uiLang);
+
+  $("btnPlayerPlay").innerHTML = SVG_PLAY;
+  $("btnStopAudio").innerHTML = SVG_STOP;
 
   $("ttsInput").value = window.DEFAULT_SETTINGS.defaultPreset;
   $("speedRange").value = state.settings.speed;
@@ -1727,6 +2560,18 @@ async function initWorkspace() {
   $("fmtSelect").value = state.settings.format;
   $("chkAutoPlay").checked = state.settings.autoPlay;
   updateCharCounter();
+  renderHistoryList();
+  updateFabState();
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target.offsetHeight >= 200) syncEditorHeights(entry.target);
+      }
+    });
+    ro.observe($("ttsInput"));
+    ro.observe($("ttsHighlightBox"));
+  }
 
   try {
     const [vRes, mRes] = await Promise.all([
@@ -1744,9 +2589,12 @@ async function initWorkspace() {
   } catch {}
 
   if (!state.voices.length) {
-    state.voices = Object.entries(SUPPORTED_LOCALES).map(([lang, info]) => ({
-      id: info.defaultVoice, name: info.name, language: lang,
-    }));
+    state.voices = [
+      { id: "af_heart", name: "American English Female (Heart)", language: "en-us" },
+      { id: "bf_emma", name: "British English Female (Emma)", language: "en-gb" },
+      { id: "zf_xiaoxiao", name: "Mandarin Female (Xiaoxiao)", language: "cmn" },
+      { id: "jf_alpha", name: "Japanese Female (Alpha)", language: "ja" },
+    ];
   }
 
   populateVoicesDropdown(state.settings.uiLang);
@@ -1776,7 +2624,16 @@ $("btnLangPicker").addEventListener("click", (e) => {
   e.stopPropagation();
   $("langMenu").classList.toggle("open");
 });
-document.addEventListener("click", () => $("langMenu").classList.remove("open"));
+
+$("btnPlayerMore").addEventListener("click", (e) => {
+  e.stopPropagation();
+  $("playerMoreMenu").classList.toggle("open");
+});
+
+document.addEventListener("click", () => {
+  $("langMenu").classList.remove("open");
+  $("playerMoreMenu").classList.remove("open");
+});
 
 $("vizPills").addEventListener("click", (e) => {
   const btn = e.target.closest(".viz-pill");
@@ -1786,7 +2643,10 @@ $("vizPills").addEventListener("click", (e) => {
   saveSettingsToStorage();
 });
 
-$("ttsInput").addEventListener("input", updateCharCounter);
+$("ttsInput").addEventListener("input", () => {
+  updateCharCounter();
+  markTextDirty();
+});
 $("ttsInput").addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); synthesizeAndPlay(); }
 });
@@ -1796,34 +2656,61 @@ $("btnModeLive").addEventListener("click", () => {
   setEditorMode("live");
 });
 $("btnClearText").addEventListener("click", () => {
-  $("ttsInput").value = ""; updateCharCounter(); setEditorMode("edit");
+  $("ttsInput").value = "";
+  updateCharCounter();
+  setEditorMode("edit");
+  markTextDirty();
 });
 
+$("voiceSelect").addEventListener("change", markTextDirty);
 $("speedRange").addEventListener("input", (e) => {
   state.settings.speed = parseFloat(e.target.value);
   $("speedVal").textContent = `${state.settings.speed.toFixed(2)}x`;
+  markTextDirty();
 });
-$("fmtSelect").addEventListener("change", (e) => { state.settings.format = e.target.value; saveSettingsToStorage(); });
+$("fmtSelect").addEventListener("change", (e) => {
+  state.settings.format = e.target.value;
+  saveSettingsToStorage();
+  markTextDirty();
+});
 $("chkAutoPlay").addEventListener("change", (e) => { state.settings.autoPlay = e.target.checked; saveSettingsToStorage(); });
 $("playbackRateSel").addEventListener("change", (e) => { $("ttsAudio").playbackRate = parseFloat(e.target.value); });
 
-$("btnSynthesize").addEventListener("click", synthesizeAndPlay);
-$("btnStopAudio").addEventListener("click", () => {
-  state.queueRunId++;
-  const a = $("ttsAudio"); a.pause(); a.currentTime = 0;
-  cancelAnimationFrame(state.rafId); drawVisualizerIdle();
-  document.querySelectorAll("#ttsHighlightBox .hl-tok").forEach((sp) => sp.classList.remove("active", "spoken"));
-  state.activeTokIdx = -1;
+$("btnFabSynth").addEventListener("click", () => {
+  if (state.isSynthesizing) return;
+  if (state.textDirty || !state.queue.length) {
+    synthesizeAndPlay();
+  } else {
+    togglePlayPauseExisting();
+  }
 });
+
+$("btnPlayerPlay").addEventListener("click", togglePlayPauseExisting);
+$("btnStopAudio").addEventListener("click", stopPlayback);
 $("btnSkipBack").addEventListener("click", () => { const a = $("ttsAudio"); a.currentTime = Math.max(0, a.currentTime - 5); });
 $("btnSkipFwd").addEventListener("click", () => { const a = $("ttsAudio"); a.currentTime = Math.min(a.duration || 0, a.currentTime + 5); });
+$("playerSeek").addEventListener("input", (e) => {
+  const a = $("ttsAudio");
+  if (a.duration > 0) {
+    a.currentTime = (parseFloat(e.target.value) / 1000) * a.duration;
+    updateHighlightAtTime(a.currentTime);
+  }
+});
 
 $("btnDownloadAudio").addEventListener("click", async () => {
+  $("playerMoreMenu").classList.remove("open");
   if (!state.queue.length) return;
   const voice = $("voiceSelect").value;
   const speed = parseFloat($("speedRange").value);
   const fmt = $("fmtSelect").value;
   try {
+    if (state.mergedTrack?.blob) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(state.mergedTrack.blob);
+      a.download = `tts_${Date.now()}.wav`;
+      a.click();
+      return;
+    }
     const blobs = await Promise.all(state.queue.map((seg) => fetchSentenceBlob(seg, voice, speed, fmt)));
     const merged = new Blob(blobs, { type: blobs[0]?.type || "audio/mpeg" });
     const a = document.createElement("a");
@@ -1840,24 +2727,53 @@ ttsAudio.addEventListener("play", () => {
   ensureAudioVisualizer();
   cancelAnimationFrame(state.rafId);
   state.rafId = requestAnimationFrame(syncLoop);
+  updateFabState();
 });
-ttsAudio.addEventListener("pause", () => cancelAnimationFrame(state.rafId));
+ttsAudio.addEventListener("pause", () => {
+  cancelAnimationFrame(state.rafId);
+  updateFabState();
+});
 ttsAudio.addEventListener("ended", async () => {
   cancelAnimationFrame(state.rafId);
-  const nextIdx = state.currentSegIdx + 1;
-  if (nextIdx < state.queue.length) {
-    await playQueueSegment(nextIdx, 0, state.queueRunId);
-  } else if ($("chkLoop").checked && state.queue.length) {
-    await playQueueSegment(0, 0, state.queueRunId);
+  if (state.usingMergedTrack) {
+    if ($("chkLoop").checked) {
+      ttsAudio.currentTime = 0;
+      await ttsAudio.play().catch(() => {});
+      return;
+    }
   } else {
-    drawVisualizerIdle();
-    document.querySelectorAll("#ttsHighlightBox .hl-tok").forEach((sp) => {
-      sp.classList.remove("active"); sp.classList.add("spoken");
-    });
-    state.activeTokIdx = -1;
+    const nextIdx = state.currentSegIdx + 1;
+    if (nextIdx < state.queue.length) {
+      await playQueueSegment(nextIdx, 0, state.queueRunId, true);
+      return;
+    }
   }
+  drawVisualizerIdle();
+  document.querySelectorAll("#ttsHighlightBox .hl-tok").forEach((sp) => {
+    sp.classList.remove("active"); sp.classList.add("spoken");
+  });
+  state.activeTokKey = "";
+  updateFabState();
 });
 ttsAudio.addEventListener("seeked", () => syncLoop());
+
+// Right-Side Resizable History Drawer Events
+$("btnHistoryTab").addEventListener("click", openHistoryDrawer);
+$("btnCloseHistory").addEventListener("click", closeHistoryDrawer);
+$("historyBackdrop").addEventListener("click", closeHistoryDrawer);
+$("btnSaveCurrentHist").addEventListener("click", () => {
+  const txt = $("ttsInput").value.trim();
+  if (!txt) { showToast("Editor is empty"); return; }
+  addHistoryItem(txt, null);
+  showToast("Saved to History");
+});
+$("btnClearAllHist").addEventListener("click", () => {
+  state.history = [];
+  state.editingHistId = null;
+  saveHistoryToStorage();
+  renderHistoryList();
+  showToast("History cleared");
+});
 
 // ===== RIGHT SLIDE-IN SETTINGS DRAWER =====
 function openSettings() {
@@ -1914,12 +2830,16 @@ $("btnResetSettings").addEventListener("click", () => {
   $("speedVal").textContent = `${Number(window.DEFAULT_SETTINGS.speed).toFixed(2)}x`;
   $("fmtSelect").value = window.DEFAULT_SETTINGS.format;
   $("chkAutoPlay").checked = window.DEFAULT_SETTINGS.autoPlay;
+  markTextDirty();
   closeSettings();
   showToast("Settings reset to defaults");
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeSettings();
+  if (e.key === "Escape") {
+    closeSettings();
+    closeHistoryDrawer();
+  }
 });
 
 // ===== STT UPLOAD, RECORD & TRANSCRIBE (STANDARD OPENAI API) =====
@@ -2065,7 +2985,10 @@ $("btnDownloadVtt").addEventListener("click", () => {
 $("btnSendToTts").addEventListener("click", () => {
   const txt = ($("sttPaneTranscript").textContent || "").trim();
   if (!txt) return;
-  $("ttsInput").value = txt; updateCharCounter(); setEditorMode("edit");
+  $("ttsInput").value = txt;
+  updateCharCounter();
+  setEditorMode("edit");
+  markTextDirty();
   showToast("Sent to TTS");
 });
 
