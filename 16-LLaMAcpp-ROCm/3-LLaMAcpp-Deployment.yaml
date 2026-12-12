@@ -19,6 +19,7 @@ spec:
       containers:
       - name: llamacpp-server
         image: ghcr.io/ggml-org/llama.cpp:server-rocm
+        imagePullPolicy: Always
         command:
           - "/app/llama-server"
         args:
@@ -99,7 +100,7 @@ spec:
             memory: "8Gi"
             cpu: "4"
           limits:
-            memory: "28Gi"
+            memory: "64Gi"
             cpu: "24"
         securityContext:
           privileged: true

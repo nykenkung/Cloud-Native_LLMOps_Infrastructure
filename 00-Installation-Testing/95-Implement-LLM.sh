@@ -204,7 +204,7 @@ def apply_cluster(targets):
 def config_main():
     cur = parse_ini_model(CFG["llama"])
     ggufs = scan_models(exts=(".gguf",))
-    new_m = pick_item("1. Main Reasoning Model (.gguf)", [g for g in ggufs if "mmproj" not in g[1].lower() and "rerank" not in g[1].lower()])
+    new_m = pick_item("1. Main Reasoning Model (.gguf)", [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))])
     new_mm = pick_item("2. Vision Projector (mmproj, Optional)", [g for g in ggufs if "mmproj" in g[1].lower()], allow_none=True)
     new_dr = pick_item("3. MTP Draft Model (Optional)", [g for g in ggufs if "mtp" in g[1].lower() or "draft" in g[1].lower()], allow_none=True)
 
@@ -228,7 +228,7 @@ def config_main():
     kv = [("model", m_path)]
     if mm_path: kv += [("mmproj", mm_path), ("mmproj-offload", "true")]
     if dr_path: kv += [("model-draft", dr_path)]
-    kv += [("spec-type", "draft-mtp"), ("spec-draft-n-max", "2"), ("alias", "default"), ("load-on-startup", "true")]
+    kv += [("spec-type", "draft-mtp"), ("spec-draft-n-max", "3"), ("alias", "default"), ("load-on-startup", "true")]
     update_ini_section(CFG["llama"], final_name, kv)
     print("[OK] Config updated.")
     apply_cluster([("llama", "llamacpp-rocm", "llamacpp-rocm-deploy")])

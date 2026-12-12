@@ -16,8 +16,8 @@ data:
     cont-batching = true
     batch-size = 2048
     ubatch-size = 512
-    predict = 8192
-    ctx-size = 32768
+    predict = 32768
+    ctx-size = 131072
     cache-type-k = q8_0
     cache-type-v = q8_0
     cache-reuse = 256
@@ -25,11 +25,12 @@ data:
     n-gpu-layers = 90
     metrics = true
 
-    [Qwen3.6-35B-A3B MoE (Heretic MTP Q4_K_M)]
-    model = /opt/models/llmfan46__Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-GGUF/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q4_K_M.gguf
-    mmproj = /opt/models/llmfan46__Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-GGUF/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-mmproj-BF16.gguf
+    [Qwen4-35B-A3B-Heretic (Q4_K_M)]
+    model = /opt/models/synthetic0x__Qwen4-35B-A3B-Heretic-GGUF/Qwen4-35B-A3B-Heretic-Q4_K_M.gguf
+    mmproj = /opt/models/synthetic0x__Qwen4-35B-A3B-Heretic-GGUF/mmproj-Qwen4-35B-A3B-Heretic-BF16.gguf
     mmproj-offload = true
+    model-draft = /opt/models/synthetic0x__Qwen4-35B-A3B-Heretic-GGUF/mtp-Qwen4-35B-A3B-Heretic-Q4_K_M.gguf
     spec-type = draft-mtp
-    spec-draft-n-max = 2
+    spec-draft-n-max = 3
     alias = default
     load-on-startup = true
