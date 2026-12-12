@@ -51,10 +51,27 @@ def parse_ini_model(path):
     raw = read_f(path)
     m = re.search(r"^\s{4}\[(?!\*)([^\]]+)\]\s*\n((?:\s{4}.*\n?)*)", raw, re.M)
     if not m:
-        return {"name": "", "model": "", "mmproj": "", "draft": "", "alias": ""}
+        return {"name": "", "model": "", "mmproj": "", "draft": "", "lora": "", "lora_scale": "", "alias": ""}
     sec, body = m.group(1).strip(), m.group(2)
     get = lambda k: (re.search(rf"^\s*{k}\s*=\s*(.+)$", body, re.M) or [None, ""])[1].strip()
-    return {"name": sec, "model": get("model"), "mmproj": get("mmproj"), "draft": get("model-draft"), "alias": get("alias")}
+    lora_raw = get("lora-scaled")
+    if lora_raw:
+        if ":" in lora_raw:
+            lora_path, lora_scale = lora_raw.rsplit(":", 1)
+            lora_path, lora_scale = lora_path.strip(), lora_scale.strip()
+        else:
+            lora_path, lora_scale = lora_raw, ""
+    else:
+        lora_path, lora_scale = get("lora"), ""
+    return {
+        "name": sec,
+        "model": get("model"),
+        "mmproj": get("mmproj"),
+        "draft": get("model-draft"),
+        "lora": lora_path,
+        "lora_scale": lora_scale,
+        "alias": get("alias"),
+    }
 
 def parse_litellm():
     raw = read_f(CFG["litellm"])
@@ -161,6 +178,13 @@ def show_dashboard():
     p_lt_main = f" ({f_litellm}) : "
     p_lt_sub = f"     ({f_litellm}): "
 
+    if llm["lora"]:
+        lora_key = "lora-scaled" if llm["lora_scale"] else "lora"
+        lora_val = f"{llm['lora']}:{llm['lora_scale']}" if llm["lora_scale"] else f"{llm['lora']} (default 1.0)"
+    else:
+        lora_key = "lora"
+        lora_val = "(Disabled)"
+
     print("\n" + "=" * 90)
     print(" [95] Cluster LLM & Audio Model Manager")
     print("=" * 90)
@@ -168,21 +192,22 @@ def show_dashboard():
     print(f" [1]       model = {llm['model'] or '-'}")
     print(f" [2]      mmproj = {llm['mmproj'] or '(Disabled)'}")
     print(f" [3] model-draft = {llm['draft'] or '(Disabled / Native MTP)'}")
+    print(f" [4] {lora_key:>11s} = {lora_val}")
     print(f"{p_lt_main}model_name: {wild_name}")
     print(f"{' ' * len(p_lt_main)}api_base: {lt_wild.get('base') or '-'}")
     print("-" * 90)
-    print(f" [4] Reranker: [{rr['name'] or 'NONE'}] (alias={rr['alias'] or 'NONE'}) ({f_rerank})")
+    print(f" [5] Reranker: [{rr['name'] or 'NONE'}] (alias={rr['alias'] or 'NONE'}) ({f_rerank})")
     print(f"     model = {rr['model'] or '-'}")
     print(f"     ({f_openwebui}): RAG_RERANKING_MODEL: {ow['rerank'] or 'NONE'}")
     print(f"       RAG_EXTERNAL_RERANKER_URL: {ow['rerank_url'] or '-'}")
     print("-" * 90)
-    print(f" [5] TTS Audio: [{ca['tts_eng'] or 'NONE'}] (TTS_MODEL_ID={ca['tts_id'] or 'NONE'}) ({f_crispasr})")
+    print(f" [6] TTS Audio: [{ca['tts_eng'] or 'NONE'}] (TTS_MODEL_ID={ca['tts_id'] or 'NONE'}) ({f_crispasr})")
     print(f"                {tts_full}")
     print(f"{p_lt_sub}model_name: {lt_tts.get('name') or 'NONE'}")
     print(f"{' ' * len(p_lt_sub)}api_base: {lt_tts.get('base') or '-'}")
     print(f"     ({f_openwebui}): AUDIO_TTS_MODEL: {ow['tts'] or 'NONE'}")
     print(f"       AUDIO_TTS_OPENAI_API_BASE_URL: {ow['tts_url'] or '-'}\n")
-    print(f" [6] STT Audio: [{ca['stt_eng'] or 'NONE'}] (STT_MODEL_ID={ca['stt_id'] or 'NONE'}) ({f_crispasr})")
+    print(f" [7] STT Audio: [{ca['stt_eng'] or 'NONE'}] (STT_MODEL_ID={ca['stt_id'] or 'NONE'}) ({f_crispasr})")
     print(f"                {stt_full}")
     print(f"{p_lt_sub}model_name: {lt_stt.get('name') or 'NONE'}")
     print(f"{' ' * len(p_lt_sub)}api_base: {lt_stt.get('base') or '-'}")
@@ -252,21 +277,58 @@ def config_main():
     mmproj_list = [g for g in ggufs if "mmproj" in g[1].lower()]
     # Show only mtp/draft files
     mtp_list = [g for g in ggufs if "mtp" in g[1].lower() or "draft" in g[1].lower()]
+    # Show all gguf files for LoRA (no auto-exclusion)
+    lora_list = ggufs
 
     new_m = pick_item("1. Main Reasoning Model (.gguf)", main_list)
     new_mm = pick_item("2. Vision Projector (mmproj, Optional)", mmproj_list, allow_none=True)
     new_dr = pick_item("3. MTP Draft Model (Optional)", mtp_list, allow_none=True)
+    new_lora = pick_item("4. LoRA Adapter (.gguf, Optional - All Files)", lora_list, allow_none=True)
 
     m_path = cur["model"] if new_m is None else new_m
     mm_path = cur["mmproj"] if new_mm is None else new_mm
     dr_path = cur["draft"] if new_dr is None else new_dr
+    lora_path = cur["lora"] if new_lora is None else new_lora
+    lora_scale = cur["lora_scale"] if new_lora is None else ""
+
+    if lora_path:
+        if new_lora is None and cur["lora"]:
+            cur_sc_txt = f"scaled:{cur['lora_scale']}" if cur["lora_scale"] else "default 1.0 (lora)"
+            s_in = input(f"LoRA scale (Blank = keep '{cur_sc_txt}', 'default' = 1.0 lora, or enter number -> lora-scaled): ").strip()
+            if s_in.lower() == "default":
+                lora_scale = ""
+            elif s_in != "":
+                try:
+                    float(s_in)
+                    lora_scale = s_in
+                except ValueError:
+                    print("[WARN] Invalid scale number, keeping current.")
+        else:
+            s_in = input("LoRA scale (Blank = default 1.0 -> lora, or enter number -> lora-scaled): ").strip()
+            if s_in != "":
+                try:
+                    float(s_in)
+                    lora_scale = s_in
+                except ValueError:
+                    print("[WARN] Invalid scale number, using default 1.0 (lora).")
+                    lora_scale = ""
+    else:
+        lora_scale = ""
+
     sugg_name = suggest_name(m_path) if new_m else (cur["name"] or suggest_name(m_path))
 
-    print("\n--- Suggested Config [1]-[3] ---")
+    print("\n--- Suggested Config [1]-[4] ---")
     print(f"  Display Name : [{sugg_name}]")
     print(f"  model        : {m_path}")
     print(f"  mmproj       : {mm_path or '(None)'}")
     print(f"  model-draft  : {dr_path or '(None)'}")
+    if lora_path:
+        if lora_scale:
+            print(f"  lora-scaled  : {lora_path}:{lora_scale}")
+        else:
+            print(f"  lora         : {lora_path}")
+    else:
+        print(f"  lora         : (None)")
     print(f"  alias        : default")
     final_name = input(f"Custom Display Name (Blank = keep '{sugg_name}'): ").strip() or sugg_name
 
@@ -278,6 +340,11 @@ def config_main():
     kv = [("model", m_path)]
     if mm_path: kv += [("mmproj", mm_path), ("mmproj-offload", "true")]
     if dr_path: kv += [("model-draft", dr_path)]
+    if lora_path:
+        if lora_scale:
+            kv += [("lora-scaled", f"{lora_path}:{lora_scale}")]
+        else:
+            kv += [("lora", lora_path)]
     kv += [("spec-type", "draft-mtp"), ("spec-draft-n-max", "3"), ("alias", "default"), ("load-on-startup", "true")]
     update_ini_section(CFG["llama"], final_name, kv)
     print("[OK] Config updated.")
@@ -289,12 +356,12 @@ def config_reranker():
 
     # Show only rerank files
     rerank_list = [g for g in ggufs if "rerank" in g[1].lower()]
-    new_m = pick_item("4. Reranker Model (.gguf)", rerank_list)
+    new_m = pick_item("5. Reranker Model (.gguf)", rerank_list)
 
     m_path = cur["model"] if new_m is None else new_m
     sugg_name = suggest_name(m_path) if new_m else (cur["name"] or suggest_name(m_path))
 
-    print("\n--- Suggested Config [4] ---")
+    print("\n--- Suggested Config [5] ---")
     print(f"  Display Name        : [{sugg_name}]")
     print(f"  model               : {m_path}")
     print(f"  alias               : reranker")
@@ -316,14 +383,14 @@ def config_tts():
 
     # Exclude mmproj, mtp, draft, rerank from TTS selection
     tts_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))]
-    new_f = pick_item("5. TTS Model File (.gguf, .onnx)", tts_list)
+    new_f = pick_item("6. TTS Model File (.gguf, .onnx)", tts_list)
 
     tts_dir = os.path.dirname(new_f) if new_f else ca["tts_dir"]
     tts_file = os.path.basename(new_f) if new_f else ca["tts_file"]
     tts_id = os.path.basename(tts_dir).replace("__", "/") if new_f else ca["tts_id"]
     default_eng = tts_id if new_f else (ca["tts_eng"] or tts_id)
 
-    print("\n--- Suggested Config [5] TTS ---")
+    print("\n--- Suggested Config [6] TTS ---")
     print(f"  TTS_ENGINE_NAME : {default_eng}")
     print(f"  TTS_MODEL_ID    : {tts_id}")
     print(f"  TTS_MODEL_DIR   : {tts_dir}")
@@ -352,14 +419,14 @@ def config_stt():
 
     # Exclude mmproj, mtp, draft, rerank from STT selection
     stt_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))]
-    new_f = pick_item("6. STT Model File (.gguf, .onnx)", stt_list)
+    new_f = pick_item("7. STT Model File (.gguf, .onnx)", stt_list)
 
     stt_dir = os.path.dirname(new_f) if new_f else ca["stt_dir"]
     stt_file = os.path.basename(new_f) if new_f else ca["stt_file"]
     stt_id = os.path.basename(stt_dir).replace("__", "/") if new_f else ca["stt_id"]
     default_eng = stt_id if new_f else (ca["stt_eng"] or stt_id)
 
-    print("\n--- Suggested Config [6] STT ---")
+    print("\n--- Suggested Config [7] STT ---")
     print(f"  STT_ENGINE_NAME : {default_eng}")
     print(f"  STT_MODEL_ID    : {stt_id}")
     print(f"  STT_MODEL_DIR   : {stt_dir}")
@@ -384,7 +451,7 @@ def config_stt():
 
 def test_all():
     print("\n" + "=" * 90)
-    print(" [7] Cluster Services, Pods & API Health Check")
+    print(" [8] Cluster Services, Pods & API Health Check")
     print("=" * 90)
     for ns in ("llamacpp-rocm", "litellm", "open-webui", "crispasr"):
         print(f"\n>>> Namespace: {ns}")
@@ -405,14 +472,14 @@ def test_all():
 try:
     while True:
         show_dashboard()
-        print(" Options: [1]-[3] Main/Vision/MTP, [4] Reranker, [5] TTS, [6] STT, [7] Test All (Blank to Quit)")
+        print(" Options: [1]-[4] Main/Vision/MTP/LoRA, [5] Reranker, [6] TTS, [7] STT, [8] Test All (Blank to Quit)")
         ch = input(" Select: ").strip()
         if ch == "": break
-        elif ch in ("1", "2", "3"): config_main()
-        elif ch == "4": config_reranker()
-        elif ch == "5": config_tts()
-        elif ch == "6": config_stt()
-        elif ch == "7": test_all()
+        elif ch in ("1", "2", "3", "4"): config_main()
+        elif ch == "5": config_reranker()
+        elif ch == "6": config_tts()
+        elif ch == "7": config_stt()
+        elif ch == "8": test_all()
         else: print("[WARN] Invalid option.")
 except (EOFError, KeyboardInterrupt):
     print()
