@@ -246,7 +246,7 @@ def config_main():
     cur = parse_ini_model(CFG["llama"])
     ggufs = scan_models(exts=(".gguf",))
 
-    # Exclude mmproj, mtp, rerank, voice, and asr files from main model selection
+    # Exclude mmproj, mtp, draft, rerank, voice, asr files from main model selection
     main_list = [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "draft", "rerank", "voice", "asr"))]
     # Show only mmproj files
     mmproj_list = [g for g in ggufs if "mmproj" in g[1].lower()]
@@ -314,8 +314,8 @@ def config_tts():
     ca = parse_crispasr()
     audio_files = scan_models(exts=(".gguf", ".onnx"))
 
-    # Exclude mmproj, mtp, and rerank from TTS selection
-    tts_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "rerank"))]
+    # Exclude mmproj, mtp, draft, rerank from TTS selection
+    tts_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))]
     new_f = pick_item("5. TTS Model File (.gguf, .onnx)", tts_list)
 
     tts_dir = os.path.dirname(new_f) if new_f else ca["tts_dir"]
@@ -350,8 +350,8 @@ def config_stt():
     ca = parse_crispasr()
     audio_files = scan_models(exts=(".gguf", ".onnx"))
 
-    # Exclude mmproj, mtp, and rerank from STT selection
-    stt_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "rerank"))]
+    # Exclude mmproj, mtp, draft, rerank from STT selection
+    stt_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))]
     new_f = pick_item("6. STT Model File (.gguf, .onnx)", stt_list)
 
     stt_dir = os.path.dirname(new_f) if new_f else ca["stt_dir"]
@@ -405,7 +405,7 @@ def test_all():
 try:
     while True:
         show_dashboard()
-        print(" Options: [1]-[3] Main/Vision/MTP  [4] Reranker  [5] TTS  [6] STT  [7] Test All  [Blank to Quit]")
+        print(" Options: [1]-[3] Main/Vision/MTP, [4] Reranker, [5] TTS, [6] STT, [7] Test All (Blank to Quit)")
         ch = input(" Select: ").strip()
         if ch == "": break
         elif ch in ("1", "2", "3"): config_main()
