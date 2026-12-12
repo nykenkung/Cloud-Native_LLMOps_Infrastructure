@@ -93,8 +93,9 @@ fi
 # 3. LiteLLM API Gateway
 echo ""
 echo "=== 3. LiteLLM API Gateway & Model Registry ==="
-LITELLM_IP=$(kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || \
-             kubectl get svc -n litellm -l app.kubernetes.io/name=litellm -o jsonpath='{.items[0].spec.clusterIP}' 2>/dev/null || echo "")
+LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || \
+             kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || \
+             kubectl get svc -n litellm -l app=litellm -o jsonpath='{.items[0].spec.clusterIP}' 2>/dev/null || echo "")
 
 if [ -n "$LITELLM_IP" ]; then
   log_info "LiteLLM ClusterIP: ${LITELLM_IP}:4000"
@@ -134,7 +135,7 @@ else
 fi
 
 # Strict HTTP status check (must be 200/301/302/307/308, NOT 404/502/503/000)
-for pair in "open-webui.192.168.1.3.sslip.io:/health" "api.192.168.1.3.sslip.io:/health/liveliness"; do
+for pair in "open-webui.192.168.1.3.sslip.io:/health" "litellm.192.168.1.3.sslip.io:/health/liveliness"; do
   HOST="${pair%%:*}"
   PATH_URI="${pair#*:}"
   CODE=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: ${HOST}" --max-time 5 "http://127.0.0.1:80${PATH_URI}" 2>/dev/null || echo "000")
@@ -155,7 +156,7 @@ else
   log_fail "Cloudflare Tunnel pods not running in namespace cloudflare-kv."
 fi
 
-for endpoint in "https://api.kung.nyc/health/liveliness" "https://open-webui.kung.nyc/health"; do
+for endpoint in "https://api.kung.nyc/health/liveliness" "https://chat.kung.nyc/health"; do
   CF_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$endpoint" 2>/dev/null || echo "000")
   if [ "$CF_CODE" = "200" ]; then
     log_pass "Public Zero Trust Endpoint ($endpoint): HTTP 200"

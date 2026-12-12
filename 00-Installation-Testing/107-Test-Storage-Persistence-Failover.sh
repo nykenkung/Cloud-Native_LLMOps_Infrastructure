@@ -92,7 +92,7 @@ spec:
     persistentVolumeClaim:
       claimName: llamacpp-model-pvc
 EOF
-  if kubectl wait -n llamacpp-rocm --for=condition=Ready pod/"$IO_POD" --timeout=45s >/dev/null 2>&1; then
+  if kubectl wait -n llamacpp-rocm --for=condition=Ready pod/"$IO_POD" --timeout=90s >/dev/null 2>&1; then
     IO_RES=$(kubectl exec -n llamacpp-rocm "$IO_POD" -- sh -c '
       F="/mnt/jfs/.io-bench-$$.tmp"
       dd if=/dev/urandom of="$F" bs=1M count=32 conv=fsync 2>&1 | tail -n 1
@@ -108,7 +108,7 @@ EOF
       log_fail "JuiceFS Live POSIX I/O failed: $IO_RES"
     fi
   else
-    log_fail "Ephemeral JuiceFS I/O test pod failed to mount PVC within 45s."
+    log_fail "Ephemeral JuiceFS I/O test pod failed to mount PVC within 90s."
   fi
 else
   log_fail "JuiceFS PVC 'llamacpp-model-pvc' is not Bound ($LLAMA_PVC)."

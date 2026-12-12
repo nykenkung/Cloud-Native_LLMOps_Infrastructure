@@ -44,7 +44,7 @@ echo "==========================================================================
 
 check_cluster
 
-MODELS_DIR="${MODELS_DIR:-$HOME/HuggingFace-Models}"
+MODELS_DIR="${MODELS_DIR:-/opt/models}"
 MANIFEST_FILE="${MANIFEST_FILE:-$MODELS_DIR/SHA256SUMS.verified}"
 
 # 1. Container Image Immutability & Registry Pinning Audit
@@ -113,7 +113,7 @@ fi
 echo ""
 echo "=== 3. AI Model Format Safety (Anti-Pickle Deserialization Audit) ==="
 if [ -d "$MODELS_DIR" ]; then
-  UNSAFE_MODELS=$(find "$MODELS_DIR" -maxdepth 3 -type f \( -name "*.pkl" -o -name "*.pickle" -o -name "*.pt" -o -name "*.pth" -o -name "pytorch_model.bin" \) 2>/dev/null || echo "")
+  UNSAFE_MODELS=$(find -L "$MODELS_DIR" -maxdepth 3 -type f \( -name "*.pkl" -o -name "*.pickle" -o -name "*.pt" -o -name "*.pth" -o -name "pytorch_model.bin" \) 2>/dev/null || echo "")
   if [ -z "$UNSAFE_MODELS" ]; then
     log_pass "Model Format Safety: Zero unsafe Pickle/PyTorch (.pkl/.pt/.bin) files in $MODELS_DIR (GGUF/Safetensors only)."
   else
@@ -127,7 +127,7 @@ fi
 echo ""
 echo "=== 4. GGUF Model SHA256 Integrity Verification ==="
 if [ -d "$MODELS_DIR" ]; then
-  GGUF_CNT=$(find "$MODELS_DIR" -maxdepth 2 -type f -name "*.gguf" 2>/dev/null | wc -l || echo "0")
+  GGUF_CNT=$(find -L "$MODELS_DIR" -maxdepth 3 -type f -name "*.gguf" 2>/dev/null | wc -l || echo "0")
   if [ "$GGUF_CNT" -gt 0 ]; then
     if [ -f "$MANIFEST_FILE" ]; then
       if (cd "$MODELS_DIR" && sha256sum -c "$MANIFEST_FILE" >/dev/null 2>&1); then

@@ -51,8 +51,8 @@ cleanup() {
 trap cleanup EXIT
 
 LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
-LITELLM_IP=$(kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
-SPEACHES_IP=$(kubectl get svc -n speaches speaches-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+CRISPASR_IP=$(kubectl get svc -n crispasr crispasr-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 
 # 1. RBAC Least-Privilege & ServiceAccount Token Isolation
@@ -67,7 +67,9 @@ for item in data.get("items", []):
     if role_ref in ("cluster-admin", "admin", "edit"):
         for subj in item.get("subjects", []):
             if subj.get("name") == "default" or subj.get("name") == "system:anonymous":
-                dangerous.append(f"{subj.get(\"namespace\",\"cluster\")}:{subj.get(\"name\")}->{role_ref}")
+                ns = subj.get("namespace", "cluster")
+                name = subj.get("name", "")
+                dangerous.append(f"{ns}:{name}->{role_ref}")
 print(", ".join(dangerous) if dangerous else "none")
 ')
 
@@ -155,7 +157,8 @@ for item in data.get("items", []):
     conds = item.get("status", {}).get("conditions", [])
     ready = any(c.get("type") == "Ready" and c.get("status") == "True" for c in conds)
     if not ready:
-        bad.append(f"{item[\"metadata\"][\"namespace\"]}/{item[\"metadata\"][\"name\"]}")
+        meta = item.get("metadata", {})
+        bad.append(meta.get("namespace", "") + "/" + meta.get("name", ""))
 print(", ".join(bad))
 ' 2>/dev/null || echo "")
 
@@ -184,12 +187,14 @@ hits = []
 pat = re.compile(r"(PASSWORD|SECRET|API_KEY|MASTER_KEY|TOKEN)", re.I)
 for pod in data.get("items", []):
     ns = pod["metadata"]["namespace"]
+    pname = pod["metadata"]["name"]
     if ns in ("kube-system", "falco", "grafana"): continue
     for c in pod.get("spec", {}).get("containers", []):
         for e in c.get("env", []):
             if pat.search(e.get("name", "")) and "value" in e and e["value"] and "valueFrom" not in e:
                 if e["value"] not in ("true", "false", "0", "1", "none"):
-                    hits.append(f"{ns}/{pod[\"metadata\"][\"name\"]}:{e[\"name\"]}")
+                    ename = e["name"]
+                    hits.append(f"{ns}/{pname}:{ename}")
 print(", ".join(hits[:5]))
 ')
 if [ -z "$PLAINTEXT_ENV" ]; then
@@ -210,12 +215,12 @@ if [ -n "$LITELLM_IP" ]; then
   fi
 fi
 
-if [ -n "$SPEACHES_IP" ]; then
-  CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://${SPEACHES_IP}:8000/v1/models" || echo "000")
+if [ -n "$CRISPASR_IP" ]; then
+  CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://${CRISPASR_IP}:8000/v1/models" || echo "000")
   if [[ "$CODE" =~ ^(401|403)$ ]]; then
-    log_pass "Speaches Missing API Key Rejected: HTTP $CODE"
+    log_pass "CrispASR Missing API Key Rejected: HTTP $CODE"
   else
-    log_fail "Speaches Auth Weakness: Returned HTTP $CODE without API key."
+    log_fail "CrispASR Auth Weakness: Returned HTTP $CODE without API key."
   fi
 fi
 

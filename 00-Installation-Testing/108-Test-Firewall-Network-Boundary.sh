@@ -85,7 +85,7 @@ if command -v ss >/dev/null 2>&1; then
   NODEPORTS=$(kubectl get svc -A -o json | python3 -c '
 import sys, json
 d = json.load(sys.stdin)
-nps = [f"{s[\"metadata\"][\"namespace\"]}/{s[\"metadata\"][\"name\"]}" for s in d.get("items",[]) if s.get("spec",{}).get("type") == "NodePort"]
+nps = [s.get("metadata", {}).get("namespace", "") + "/" + s.get("metadata", {}).get("name", "") for s in d.get("items", []) if s.get("spec", {}).get("type") == "NodePort"]
 print(", ".join(nps))
 ')
   if [ -z "$NODEPORTS" ]; then
@@ -125,7 +125,7 @@ fi
 # 4. Public TLS Version, Certificate Expiry & HTTP Security Headers Audit
 echo ""
 echo "=== 4. Public TLS Cipher, Cert Expiry & HTTP Security Headers ==="
-for domain in "open-webui.kung.nyc" "api.kung.nyc"; do
+for domain in "chat.kung.nyc" "api.kung.nyc"; do
   # Check TLS certificate expiry
   EXPIRY_DAYS=$(python3 - "$domain" <<'PYEOF'
 import sys, ssl, socket, datetime
@@ -136,8 +136,8 @@ try:
         with ctx.wrap_socket(sock, server_hostname=host) as ssock:
             cert = ssock.getpeercert()
             tls_ver = ssock.version()
-            not_after = datetime.datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z")
-            days = (not_after - datetime.datetime.utcnow()).days
+            not_after = datetime.datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=datetime.timezone.utc)
+            days = (not_after - datetime.datetime.now(datetime.timezone.utc)).days
             print(f"{days}|{tls_ver}")
 except Exception as e:
     print(f"ERR|{e}")

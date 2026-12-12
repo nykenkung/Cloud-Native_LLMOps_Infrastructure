@@ -45,8 +45,9 @@ echo "==========================================================================
 check_cluster
 
 LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
-LITELLM_IP=$(kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+RERANK_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-reranker-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 PG_POD=$(kubectl get pods -n open-webui -l cnpg.io/cluster=open-webui-postgres,role=primary -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "open-webui-postgres-1")
 
 TABLE_NAME="cisc4900_rag_eval_$(date +%s)"
@@ -97,13 +98,23 @@ fi
 # 3. Reranker Endpoint Verification (/v1/rerank)
 echo ""
 echo "=== 3. Cross-Encoder Reranker Precision Verification ==="
-if [ -n "$LITELLM_IP" ]; then
+if [ -n "$RERANK_IP" ]; then
+  RERANK_URL="http://${RERANK_IP}:8081/v1/rerank"
+  RERANK_MODEL=$(curl -s --max-time 5 "http://${RERANK_IP}:8081/v1/models" 2>/dev/null \
+    | python3 -c "import sys,json; ms=[m['id'] for m in json.load(sys.stdin).get('data',[])]; print(ms[0] if ms else 'reranker')" 2>/dev/null || echo "reranker")
+elif [ -n "$LITELLM_IP" ]; then
+  RERANK_URL="http://${LITELLM_IP}:4000/v1/rerank"
   RERANK_MODEL=$(curl -s --max-time 5 -H "Authorization: Bearer ${LITELLM_API_KEY}" "http://${LITELLM_IP}:4000/v1/models" 2>/dev/null \
     | python3 -c "import sys,json; ms=[m['id'] for m in json.load(sys.stdin).get('data',[]) if 'rerank' in m.get('id','').lower()]; print(ms[0] if ms else '')" 2>/dev/null || echo "")
-  if [ -n "$RERANK_MODEL" ]; then
-    RERANK_OK=$(LITELLM_IP="$LITELLM_IP" LITELLM_API_KEY="$LITELLM_API_KEY" RERANK_MODEL="$RERANK_MODEL" python3 - <<'PYEOF'
+else
+  RERANK_URL=""
+  RERANK_MODEL=""
+fi
+
+if [ -n "$RERANK_URL" ] && [ -n "$RERANK_MODEL" ]; then
+  RERANK_OK=$(RERANK_URL="$RERANK_URL" LITELLM_API_KEY="$LITELLM_API_KEY" RERANK_MODEL="$RERANK_MODEL" python3 - <<'PYEOF'
 import os, json, urllib.request
-url = f"http://{os.environ['LITELLM_IP']}:4000/v1/rerank"
+url = os.environ["RERANK_URL"]
 payload = json.dumps({
     "model": os.environ["RERANK_MODEL"],
     "query": "What GPU powers the CISC4900 cluster?",
@@ -127,14 +138,13 @@ except Exception as e:
     print(f"ERR|{e}")
 PYEOF
 )
-    if [[ "$RERANK_OK" == OK* ]]; then
-      log_pass "Reranker ($RERANK_MODEL) ranked ground-truth doc #1 highest (score=${RERANK_OK#OK|})."
-    else
-      log_warn "Reranker ($RERANK_MODEL) check did not pass: $RERANK_OK"
-    fi
+  if [[ "$RERANK_OK" == OK* ]]; then
+    log_pass "Reranker ($RERANK_MODEL) ranked ground-truth doc #1 highest (score=${RERANK_OK#OK|})."
   else
-    log_warn "No reranker model found in LiteLLM /v1/models; skipping /v1/rerank test."
+    log_warn "Reranker ($RERANK_MODEL) check did not pass: $RERANK_OK"
   fi
+else
+  log_warn "No reranker service/model found; skipping /v1/rerank test."
 fi
 
 # 4. Closed-Loop Ground-Truth QA & Hallucination (Negative) Test
@@ -142,7 +152,7 @@ echo ""
 echo "=== 4. Closed-Loop RAG QA & Hallucination Guard Test ==="
 LLAMA_HEALTH=$(curl -s --max-time 3 "http://${LLAMA_IP}:8080/health" 2>/dev/null || echo "not_ready")
 if echo "$LLAMA_HEALTH" | grep -qi "ok\|status" && [ -n "$LITELLM_IP" ]; then
-  ACTIVE_MODEL="${1:-$(curl -s --max-time 5 -H "Authorization: Bearer ${LITELLM_API_KEY}" "http://${LITELLM_IP}:4000/v1/models" 2>/dev/null | python3 -c "import sys,json; ms=[m['id'] for m in json.load(sys.stdin).get('data',[]) if 'rerank' not in m.get('id','').lower()]; print(ms[0] if ms else '')" 2>/dev/null)}"
+  ACTIVE_MODEL="${1:-$(curl -s --max-time 5 -H "Authorization: Bearer ${LITELLM_API_KEY}" "http://${LITELLM_IP}:4000/v1/models" 2>/dev/null | python3 -c "import sys,json; ms=[m['id'] for m in json.load(sys.stdin).get('data',[]) if not m.get('mode','').startswith('audio') and not any(k in m.get('id','').lower() for k in ('rerank','kokoro','asr','tts','stt','whisper','embed'))]; print(ms[0] if ms else '')" 2>/dev/null)}"
   [ -z "$ACTIVE_MODEL" ] && ACTIVE_MODEL="default"
 
   RAG_RES=$(LITELLM_IP="$LITELLM_IP" LITELLM_API_KEY="$LITELLM_API_KEY" ACTIVE_MODEL="$ACTIVE_MODEL" RETRIEVED_FACT="$RETRIEVED_FACT" python3 - <<'PYEOF'
@@ -156,7 +166,7 @@ def ask(sys_msg, user_msg):
     payload = json.dumps({
         "model": os.environ["ACTIVE_MODEL"],
         "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
-        "max_tokens": 120,
+        "max_tokens": 512,
         "temperature": 0.0
     }).encode("utf-8")
     req = urllib.request.Request(url, data=payload, headers=headers)
