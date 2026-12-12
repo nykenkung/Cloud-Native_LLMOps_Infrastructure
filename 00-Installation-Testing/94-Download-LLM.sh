@@ -13,9 +13,9 @@ set -uo pipefail
 # ================================================================================
 
 MODELS=(
-  "https://huggingface.co/bartowski/ukisai_Swift-Qwen4-35B-A3B-GGUF/blob/main/ukisai_Swift-Qwen4-35B-A3B-Q5_K_M.gguf"
-  "https://huggingface.co/bartowski/ukisai_Swift-Qwen4-35B-A3B-GGUF/blob/main/mmproj-ukisai_Swift-Qwen4-35B-A3B-bf16.gguf"
-  "https://huggingface.co/synthetic0x/Qwen4-35B-A3B-Heretic-GGUF/blob/main/Qwen4-35B-A3B-Heretic-V2-DenseOnly.gguf"
+  "https://huggingface.co/OS-Software/Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/blob/main/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf"
+  "https://huggingface.co/OS-Software/Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/blob/main/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf"
+  "https://huggingface.co/OS-Software/Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/blob/main/mmproj-Qwen4-35B-A3B-BF16.gguf"
 
   "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/resolve/main/qwen3-reranker-0.6b-q8_0.gguf"
 
