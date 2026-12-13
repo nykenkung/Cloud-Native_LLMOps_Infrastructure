@@ -233,7 +233,7 @@ delete_selected_item() {
     ttype="FILE"
   fi
 
-  read -r -p "Delete [$ttype] \"$label\"? [y/N]: " confir
+  read -r -p "Delete [$ttype] \"$label\"? [y/N]: " confirm
   if [[ "${confirm,,}" == "y" ]]; then
     if [[ "$ttype" == "FILE" ]]; then
       rm -f "$target" "${target}.aria2"

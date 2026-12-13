@@ -106,7 +106,7 @@ do_install() {
   if [ "$already_installed" -eq 1 ]; then
     echo "=== [3 Re-apply & Restart Completed Successfully] ==="
   else
-    warn_msg "[NOTE] Please push ~/K8s-OIDC-Provider/ to GitHub Pages before running [5] External Secrets Operator, [6] Tailscale Operator, [7] Cloudflare Tunnel, [9] JuiceFS CSI Driver, [11] Valkey Cache, [12] Argo CD GitOps, [13] Falco Security, [14] Grafana / Prometheus, [16] llama.cpp ROCm, [17] LiteLLM Gateway, [18] Open-WebUI."
+    warn_msg "[NOTE] Please push ~/K8s-OIDC-Provider/ to GitHub Pages before running [5] External Secrets Operator, [6] Tailscale Operator, [7] Cloudflare Tunnel, [9] JuiceFS CSI Driver, [11] Valkey Cache, [12] Argo CD GitOps, [13] Falco Security, [14] Grafana / Prometheus, [16] llama.cpp ROCm, [17] RAG-Reranker, [18] LiteLLM Gateway, [19] Open-WebUI, [20] SearXNG-Search, [21] CrispASR-Audio."
     echo "=== [3 Installation Finished Successfully] ==="
   fi
 }

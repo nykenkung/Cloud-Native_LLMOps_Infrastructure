@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ================================================================================
-#  [99] Export Consolidated ESO Secrets (JSON -> ~/My_CISC4900_Secrets.json)
+#  [99] Export Consolidated ESO Secrets (JSON -> ~/My-CISC4900-ESO.json)
 # ================================================================================
 set -euo pipefail
 
