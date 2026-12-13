@@ -25,7 +25,7 @@ data:
     n-gpu-layers = 90
     metrics = true
 
-    [Qwen4-35B-A3B MoE (Swift Uncensored Heretic UD-Q4_K_XL)]
+    [Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)]
     model = /opt/models/OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf
     mmproj = /opt/models/OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/mmproj-Qwen4-35B-A3B-BF16.gguf
     mmproj-offload = true

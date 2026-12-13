@@ -154,9 +154,10 @@ def pick_item(title, items, allow_none=False):
 
 def suggest_name(path):
     if not path: return ""
-    stem = re.sub(r"\.(gguf|onnx)$", "", os.path.basename(path), flags=re.I)
-    m = re.search(r"[-_]((?:IQ|Q)\d+_[A-Z0-9_]+|BF16|FP16|F16)$", stem, re.I)
-    return f"{stem[:m.start()]} ({m.group(1)})" if m else stem
+    stem = re.sub(r"(-\d{5}-of-\d{5})?\.(gguf|onnx)$", "", os.path.basename(path), flags=re.I)
+    stem = re.sub(r"\s+", "_", stem)
+    m = re.search(r"[-_]((?:UD-)?(?:IQ|Q)\d+_[A-Z0-9_]+|BF16|FP16|F16)$", stem, re.I)
+    return f"{stem[:m.start()]}_({m.group(1)})" if m else stem
 
 def show_dashboard():
     llm = parse_ini_model(CFG["llama"])
@@ -330,7 +331,11 @@ def config_main():
     else:
         print(f"  lora         : (None)")
     print(f"  alias        : default")
-    final_name = input(f"Custom Display Name (Blank = keep '{sugg_name}'): ").strip() or sugg_name
+    while True:
+        final_name = input(f"Custom Display Model ID (No whitespace) (Blank = keep '{sugg_name}'): ").strip() or sugg_name
+        if not re.search(r"\s", final_name):
+            break
+        print("[WARN] Model ID cannot contain whitespace. Please try again.")
 
     llama_cfg_name = os.path.basename(CFG["llama"])
     if input(f"Write changes to {llama_cfg_name}? [y/N]: ").strip().lower() != "y":
@@ -366,7 +371,11 @@ def config_reranker():
     print(f"  model               : {m_path}")
     print(f"  alias               : reranker")
     print(f"  Open-WebUI Reranker : reranker")
-    final_name = input(f"Custom Display Name (Blank = keep '{sugg_name}'): ").strip() or sugg_name
+   while True:
+        final_name = input(f"Custom Display Model ID (No whitespace) (Blank = keep '{sugg_name}'): ").strip() or sugg_name
+        if not re.search(r"\s", final_name):
+            break
+        print("[WARN] Model ID cannot contain whitespace. Please try again.")
 
     if input("Write changes to Reranker & Open-WebUI configs? [y/N]: ").strip().lower() != "y":
         print("[CANCELLED] No files modified.")

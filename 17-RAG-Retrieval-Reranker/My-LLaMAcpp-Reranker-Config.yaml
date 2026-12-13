@@ -21,7 +21,7 @@ data:
     cache-type-v = q8_0
     metrics = true
 
-    [Qwen3-Reranker-0.6B (Q8_0)]
+    [Qwen3-Reranker-0.6B_(Q8_0)]
     model = /opt/models/ggml-org__Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
     alias = reranker
     load-on-startup = true
