@@ -371,7 +371,7 @@ def config_reranker():
     print(f"  model               : {m_path}")
     print(f"  alias               : reranker")
     print(f"  Open-WebUI Reranker : reranker")
-   while True:
+    while True:
         final_name = input(f"Custom Display Model ID (No whitespace) (Blank = keep '{sugg_name}'): ").strip() or sugg_name
         if not re.search(r"\s", final_name):
             break
