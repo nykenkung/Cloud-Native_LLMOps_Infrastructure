@@ -27,21 +27,23 @@
 
 ## 📑 Live Services & Endpoints Registry
 
-| Tier | Service Name | Public Zero-Trust Access | Internal Cluster DNS | Authentication & Credentials Source |
+| Tier | Service | Public Access | Internal Cluster DNS | Auth |
 | :--- | :--- | :--- | :--- | :--- |
-| **Frontend** | **Open-WebUI Portal** | [https://chat.kung.nyc](https://chat.kung.nyc) | `open-webui-svc.open-webui.svc:8080` | **Demo Account:**<br/>• Email: `4900`<br/>• Password: `4900` |
-| **Gateway** | **LiteLLM Gateway** | [https://api.kung.nyc](https://api.kung.nyc) | `litellm-svc.litellm.svc:4000` | Master Bearer Token managed via ESO (`my-cisc4900-eso`) |
-| **Inference**| **llama.cpp ROCm (`MTP + Vision`)** | Internal Protected | `llamacpp-rocm-svc.llamacpp-rocm.svc:8080` | Internal Bearer Token via ESO (`my-cisc4900-eso`): `OS-Software/Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF` `UD-Q4_K_XL` + Native MTP `n=3` + `mmproj-BF16` |
-| **Reranker** | **llama.cpp CPU Reranker** | Internal Protected | `llamacpp-reranker-svc.llamacpp-rocm.svc:8081` | `qwen3-reranker-0.6b-q8_0.gguf` (`/v1/rerank` for Open-WebUI hybrid RAG) |
-| **Vector DB**| **CloudNativePG (pgvector)** | Internal Protected | `open-webui-postgres-rw.open-webui.svc:5432` | Native PostgreSQL 17.2 + `pgvector` 0.8.0 HNSW/IVFFlat index |
-| **Cache** | **Valkey Semantic Cache** | Internal Protected | `valkey-svc.litellm.svc:6379` | High-throughput Redis 8.0 drop-in semantic response cache |
-| **Search** | **SearXNG & Crawl4AI Engine** | [https://search.kung.nyc](https://search.kung.nyc) | `searxng-svc.searxng.svc:8080`<br/>`crawl4ai-svc.searxng.svc:11235` | **Cloudflare Access (`Email Authentication`)**; privacy-preserving federated search & LLM markdown crawler |
-| **Voice** | **CrispASR Audio Engine** | [https://audio.kung.nyc](https://audio.kung.nyc) | `crispasr-svc.crispasr.svc:8000` | **Cloudflare Access (`Email Authentication`)** + Bearer Token (`crispasr-api-key` via ESO `my-cisc4900-eso`): `thewh1teagle/kokoro-onnx` TTS (`espeak-ng` + `misaki[zh,ja]` + `unidic` + `pyopenjtalk` + custom rules/WebUI) & `cstr/qwen3-asr-0.6b-GGUF` STT |
-| **GitOps** | **Argo CD UI** | [https://argocd.kung.nyc](https://argocd.kung.nyc) | `argocd-server.argocd.svc:443` | **Cloudflare Access (`Email Authentication`)** + Admin password managed via Bcrypt ESO (`my-cisc4900-eso`) patch |
-| **Security** | **Falco Sidekick UI**| [https://falco.kung.nyc](https://falco.kung.nyc) | `falco-falcosidekick-ui.falco.svc:2802` | **Cloudflare Access (`Email Authentication`)** + Basic Auth synced via ESO (`my-cisc4900-eso`) |
-| **Monitor** | **Grafana LGTM** | [https://grafana.kung.nyc](https://grafana.kung.nyc) | `lgtm-prometheus-grafana.grafana.svc:80` | **Cloudflare Access (`Email Authentication`)** + Admin credentials synced via ESO (`my-cisc4900-eso`) |
-| **Metrics** | **Prometheus Core** | Internal Protected | `lgtm-prometheus-kube-prome-prometheus.grafana.svc:9090` | ServiceMonitor metrics scraping endpoints |
-| **Mesh VPN** | **Tailscale Operator**| Tailnet Virtual IP | `tailscale-pg-0.tailscale.svc` | Operator OAuth Secret synced via ESO (`my-cisc4900-eso`) |
+| **Frontend** | **Open-WebUI Portal** | [chat.kung.nyc](https://chat.kung.nyc) | `open-webui-svc.open-webui.svc:8080` | Demo Account (`4900` / `4900`) |
+| **Gateway** | **LiteLLM Gateway** | [api.kung.nyc](https://api.kung.nyc) | `litellm-svc.litellm.svc:4000` | Master Bearer Token (`ESO`) |
+| **Inference** | **llama.cpp ROCm** (`Swift-Qwen4-35B-A3B` + MTP + Vision) | Internal Only | `llamacpp-rocm-svc.llamacpp-rocm.svc:8080` | Internal Bearer Token (`ESO`) |
+| **Reranker** | **llama.cpp CPU Reranker** (`Qwen3-Reranker-0.6B`) | Internal Only | `llamacpp-reranker-svc.llamacpp-rocm.svc:8081` | Internal (`NetworkPolicy`) |
+| **Vector DB** | **CloudNativePG** (`PG 17.2` + `pgvector 0.8.0`) | Internal Only | `open-webui-postgres-rw.open-webui.svc:5432` | DB Credentials (`ESO`) |
+| **Cache** | **Valkey Semantic Cache** (`Redis 8.0`) | Internal Only | `valkey-svc.litellm.svc:6379` | Internal (`NetworkPolicy`) |
+| **Search** | **SearXNG & Crawl4AI** | [search.kung.nyc](https://search.kung.nyc) | `searxng-svc.searxng.svc:8080`<br/>`crawl4ai-svc.searxng.svc:11235` | **Cloudflare Access** |
+| **Voice** | **CrispASR Studio** (`Kokoro-ONNX` + `Qwen3-ASR`) | [audio.kung.nyc](https://audio.kung.nyc) | `crispasr-svc.crispasr.svc:8000` | **Cloudflare Access** + Bearer Token (`ESO`) |
+| **GitOps** | **Argo CD UI** | [argocd.kung.nyc](https://argocd.kung.nyc) | `argocd-server.argocd.svc:443` | **Cloudflare Access** + Admin Bcrypt (`ESO`) |
+| **Security** | **Falco Sidekick UI** | [falco.kung.nyc](https://falco.kung.nyc) | `falco-falcosidekick-ui.falco.svc:2802` | **Cloudflare Access** + Basic Auth (`ESO`) |
+| **Monitor** | **Grafana LGTM** | [grafana.kung.nyc](https://grafana.kung.nyc) | `lgtm-prometheus-grafana.grafana.svc:80` | **Cloudflare Access** + Admin (`ESO`) |
+| **Metrics** | **Prometheus Core** | Internal Only | `lgtm-prometheus-kube-prome-prometheus.grafana.svc:9090` | Internal (`ServiceMonitor`) |
+| **Mesh VPN** | **Tailscale Operator** | Tailnet Virtual IP | `tailscale-pg-0.tailscale.svc` | OAuth Secret (`ESO`) |
+
+> All `ESO` credentials are synced keylessly from Google Secret Manager (`my-cisc4900-eso`) via External Secrets Operator.
 
 ---
 
@@ -230,7 +232,7 @@ External clients and cloud control planes reach the on-premise K3s cluster witho
 
 ### [`2`] K3s Cluster: Zero-Trust Edge Ingress
 Three edge gateways terminate incoming connections and **`Route by Hostname (HTTPS/HTTP)`** to internal Kubernetes services:
-* **`Cloudflare Tunnel (cloudflared x2 pods)`:** Holds redundant outbound tunnels to `Cloudflare Edge`, exposing `chat.kung.nyc`, `api.kung.nyc`, `search.kung.nyc`, `audio.kung.nyc` and management portals (`argocd`, `falco`, `grafana`), with **Cloudflare Access (`Email Authentication`)** gating `search.kung.nyc`, `audio.kung.nyc`, `argocd.kung.nyc`, `falco.kung.nyc` and `grafana.kung.nyc`.
+* **`Cloudflare Tunnel (cloudflared x2 pods)`:** Holds redundant outbound tunnels to `Cloudflare Edge`, exposing `chat.kung.nyc`, `api.kung.nyc`, `search.kung.nyc`, `audio.kung.nyc` and management portals (`argocd`, `falco`, `grafana`), with **Cloudflare Access** gating `search.kung.nyc`, `audio.kung.nyc`, `argocd.kung.nyc`, `falco.kung.nyc` and `grafana.kung.nyc`.
 * **`Ingress-Nginx (hostNetwork :80/443)`:** Delivers low-latency local LAN routing (`*.sslip.io`) directly on host ports `:80/:443`.
 * **`Tailscale Operator (WireGuard Mesh)`:** Bridges authorized `Remote Admins` straight into internal cluster IPs over WireGuard.
 
@@ -276,10 +278,10 @@ One cohesive control plane handles deployments, secrets, runtime defense and aut
 * **Autoregressive vs. Native Multi-Token Prediction**:
   - Classic decoding predicts one token at a time: $P(T_{n+1} \mid T_{\le n})$.
   - Native MTP embeds prediction heads directly inside `Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL`, letting the model speculate multiple future tokens in parallel from its own top-layer hidden states.
-* **Why `spec-draft-n-max = 3` Won Our Tuning Check**:
+* **Why `spec-draft-n-max = 3` Works So Well**:
   - **Zero Extra Draft Weights**: No separate GGUF draft model needed, zero dual-context contention under Direct3D/DXG virtualization.
   - **100% Shared Vocabulary & Hidden Space**: Native heads match the primary model's exact tokenizer and representations.
-  - **Live Cluster Telemetry**: Raising `spec-draft-n-max` to `3` pushed real pod logs up to **87.72% draft acceptance** (`mean len = 3.63`), **81.68 tok/s** decode speed, **742.52 tok/s** prompt eval bursts, averaging **71.98 tok/s** (`777.4 ms` avg prefill, `74.2%` avg MTP acceptance) across the full 30-test extreme benchmark suite.
+  - **Live Cluster Telemetry**: Configuring `spec-draft-n-max = 3` delivers up to **87.72% draft acceptance** (`mean len = 3.63`), **81.68 tok/s** decode speed, and **742.52 tok/s** prompt eval bursts, averaging **71.98 tok/s** (`777.4 ms` avg prefill, `74.2%` avg MTP acceptance) across the full 30-test extreme benchmark suite.
 
 ### 3. Optional LoRA Scaling (`lora-scaled`) in `95-Implement-LLM.sh`
 * **Integrated Uncensored Weights + Optional Adapter Flexibility**:
@@ -289,7 +291,7 @@ One cohesive control plane handles deployments, secrets, runtime defense and aut
 ### 4. Multimodal Vision (`mmproj-BF16.gguf`) & 128K Context (`ctx-size = 131072`)
 * **Bounded Vision Token Projection**:
   - `mmproj-Qwen4-35B-A3B-BF16.gguf` (~861 MiB) stays GPU-resident via `mmproj-offload = true` with `image-min-tokens = 1024` and `image-max-tokens = 4096`, balancing crisp chart/OCR perception against context budget.
-* **Expanded Memory & Context Headroom**:
+* **Memory & Context Headroom**:
   - `3-LLaMAcpp-Deployment.yaml` allocates a **`64Gi`** memory limit (`spec.resources.limits.memory`), while `My-LLaMAcpp-Config.yaml` sets `ctx-size = 131072` (128K tokens) and `predict = 32768` (32K max output tokens), giving `reasoning_effort: "xhigh"` (`temp = 1.0`, `top-p = 0.95`, `top-k = 20`, `min-p = 0`) plenty of runway for deep coding proofs without truncation.
 
 ### 5. Live ROCm Verification & Tuning Commands
@@ -332,18 +334,18 @@ slot print_timing: id 1 | task 17001 | draft acceptance = 0.87719 ( 200 accepted
 
 | Parameter Flag | Production Setting | Operational Rationale & Engineering Details |
 | :--- | :--- | :--- |
-| **`n-gpu-layers`** | `90` | **Full GPU Offload**: Offloads all Transformer layers + KV Cache + `mmproj` onto the Radeon 8060S (`64GB` BIOS VRAM) via `/dev/dxg` and `librocdxg.so`. |
-| **`ctx-size`** | `131072` | **128K Context Window**: Quadrupled from `32768` to support deep multi-file codebases, long RAG contexts, extended reasoning chains. |
-| **`predict`** | `32768` | **Max Output Tokens**: Expanded from `8192` to `32768` so `reasoning_effort: "xhigh"` never gets clipped mid-proof on hard benchmarks. |
+| **`n-gpu-layers`** | `90` | **Full GPU Offload**: Offloads all Transformer layers, KV Cache, and `mmproj` onto the Radeon 8060S (`64GB` BIOS VRAM) via `/dev/dxg` and `librocdxg.so`. |
+| **`ctx-size`** | `131072` | **128K Context Window**: Supports deep multi-file codebases, long RAG contexts, and extended reasoning chains. |
+| **`predict`** | `32768` | **Max Output Tokens**: Provides 32K generation headroom so `reasoning_effort: "xhigh"` completes long proofs without truncation. |
 | **`batch-size` / `ubatch-size`** | `2048` / `512` | **Prompt Batching**: Balances fast prefill (`up to 742.52 tok/s`) with snappy interactive Time-to-First-Token (`TTFT`). |
 | **`cache-type-k` / `cache-type-v`** | `q8_0` | **8-Bit KV Cache Quantization**: Cuts KV memory traffic in half while keeping FlashAttention active and 4K-32K NIAH recall at `100%`. |
 | **`spec-type`** | `draft-mtp` | **Built-in Native MTP**: Uses `Swift-Qwen4-35B-A3B`'s internal prediction heads with zero external draft model VRAM overhead. |
-| **`spec-draft-n-max`** | `3` | **MTP Speculative Depth**: Tuned from `2` to `3`, hitting up to `87.72%` draft acceptance (`mean len = 3.63`) and `81.68 tok/s` decode bursts. |
+| **`spec-draft-n-max`** | `3` | **MTP Speculative Depth**: Speculates up to 3 tokens per step, achieving up to `87.72%` draft acceptance (`mean len = 3.63`) and `81.68 tok/s` decode bursts. |
 | **`mmproj-offload` / `image-*-tokens`** | `true` / `1024`-`4096` | **Vision Projection**: Keeps `mmproj-Qwen4-35B-A3B-BF16.gguf` in VRAM while clamping image token expansion between `1024` and `4096`. |
 | **`chat-template-kwargs`** | `{"reasoning_effort": "xhigh"}` | **Deep Thinking & Sampling**: Enables full deliberative reasoning alongside `temp = 1.0`, `top-p = 0.95`, `top-k = 20`, `min-p = 0`. |
 | **`cache-reuse` / `cache-ram`** | `256` / `8192` | **Prompt & Host KV Reuse**: Preserves prefix KV states across turns (`62,710` cached prompt tokens observed) with an 8GB host stash. |
 | **`threads` / `threads-batch`** | `16` / `24` | **CPU Threading**: Aligns execution and batch prefill across the 24 WSL2 vCPUs without starving the ROCm user-space runtime. |
-| **`flash-attn` / `parallel` / `cont-batching`** | `on` / `2` / `true` | **Attention & Concurrency**: Linearizes attention memory, maintains dual concurrent slots (`requests_deferred = 0`), enables continuous batching. |
+| **`flash-attn` / `parallel` / `cont-batching`** | `on` / `2` / `true` | **Attention & Concurrency**: Linearizes attention memory, maintains dual concurrent slots (`requests_deferred = 0`), and enables continuous batching. |
 | **`timeout` / `metrics`** | `300` / `true` | **Stability & Telemetry**: Gives deep reasoning turns a 300s ceiling while exposing Prometheus metrics on `:8080/metrics`. |
 
 ---
@@ -1019,7 +1021,7 @@ Every module script (`01-*.sh` through `21-*.sh`) follows one clean 3-mode contr
      ~/00-Installation-Testing/06-Tailscale-Operator.sh -test # Or: Menu.sh G
      ```
 3. **Module `[7]` - Cloudflare Zero Trust Tunnel & DNS Sync (`07-Cloudflare-Tunnel.sh`):**
-   * **What It Does:** Deploys `cloudflare-kv` RBAC/ServiceAccounts, `7-Cloudflare-KV-CronJob.yaml` (hourly DNS sync) and dual-replica `8-Cloudflared-Tunnel-Deployment.yaml` routing `chat.kung.nyc`, `api.kung.nyc`, `search.kung.nyc`, `audio.kung.nyc`, `argocd.kung.nyc`, `falco.kung.nyc` and `grafana.kung.nyc` outbound without open firewall ports, while **Cloudflare Access (`Email Authentication`)** protects `search.kung.nyc`, `audio.kung.nyc`, `argocd.kung.nyc`, `falco.kung.nyc` and `grafana.kung.nyc`.
+   * **What It Does:** Deploys `cloudflare-kv` RBAC/ServiceAccounts, `7-Cloudflare-KV-CronJob.yaml` (hourly DNS sync) and dual-replica `8-Cloudflared-Tunnel-Deployment.yaml` routing `chat.kung.nyc`, `api.kung.nyc`, `search.kung.nyc`, `audio.kung.nyc`, `argocd.kung.nyc`, `falco.kung.nyc` and `grafana.kung.nyc` outbound without open firewall ports, while **Cloudflare Access** protects `search.kung.nyc`, `audio.kung.nyc`, `argocd.kung.nyc`, `falco.kung.nyc` and `grafana.kung.nyc`.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/07-Cloudflare-Tunnel.sh       # Or: Menu.sh 7
@@ -1183,21 +1185,21 @@ Every module script (`01-*.sh` through `21-*.sh`) follows one clean 3-mode contr
 ### Phase 6: Declarative GitOps, Modern eBPF Defense, LGTM Observability & KEDA (`Modules [12]`-`[15]`)
 
 1. **Module `[12]` - Argo CD GitOps Engine (`12-ArgoCD-GitOps.sh`):**
-   * **What It Does:** Installs Argo CD via Server-Side Apply, patches the Bcrypt admin secret from GCP (`my-cisc4900-eso`) and exposes `https://argocd.kung.nyc` behind Cloudflare Access (`Email Authentication`) (`argocd.192.168.1.3.sslip.io` on LAN).
+   * **What It Does:** Installs Argo CD via Server-Side Apply, patches the Bcrypt admin secret from GCP (`my-cisc4900-eso`) and exposes `https://argocd.kung.nyc` behind Cloudflare Access (`argocd.192.168.1.3.sslip.io` on LAN).
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/12-ArgoCD-GitOps.sh       # Or: Menu.sh 12
      ~/00-Installation-Testing/12-ArgoCD-GitOps.sh -test # Or: Menu.sh M
      ```
 2. **Module `[13]` - Falco Runtime eBPF Defense & Sidekick UI (`13-Falco-Security.sh`):**
-   * **What It Does:** Deploys Falco with the `modern_ebpf` kernel probe (`My-Falco-Config.yaml`), launches Falcosidekick Web UI (`https://falco.kung.nyc` behind Cloudflare Access (`Email Authentication`), `:2802`) and secures login via ESO (`my-cisc4900-eso`).
+   * **What It Does:** Deploys Falco with the `modern_ebpf` kernel probe (`My-Falco-Config.yaml`), launches Falcosidekick Web UI (`https://falco.kung.nyc` behind Cloudflare Access, `:2802`) and secures login via ESO (`my-cisc4900-eso`).
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/13-Falco-Security.sh       # Or: Menu.sh 13
      ~/00-Installation-Testing/13-Falco-Security.sh -test # Or: Menu.sh N
      ```
 3. **Module `[14]` - Grafana & Prometheus LGTM Stack (`14-Grafana-Prometheus-Stack.sh`):**
-   * **What It Does:** Installs `kube-prometheus-stack` in `grafana`, wires ESO (`my-cisc4900-eso`) admin credentials, imports our custom LLM/ROCm dashboard (`3-Grafana-LLaMAcpp-ROCm.yaml`) and serves `https://grafana.kung.nyc` behind Cloudflare Access (`Email Authentication`).
+   * **What It Does:** Installs `kube-prometheus-stack` in `grafana`, wires ESO (`my-cisc4900-eso`) admin credentials, imports our custom LLM/ROCm dashboard (`3-Grafana-LLaMAcpp-ROCm.yaml`) and serves `https://grafana.kung.nyc` behind Cloudflare Access.
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/14-Grafana-Prometheus-Stack.sh       # Or: Menu.sh 14
@@ -1252,7 +1254,7 @@ Every module script (`01-*.sh` through `21-*.sh`) follows one clean 3-mode contr
      ```
 
 5. **Module `[20]` - SearXNG + Crawl4AI Federated Search & Markdown Crawler (`20-SearXNG-Crawl4AI.sh`):**
-   * **What It Does:** Dual-container Pod (`searxng-deploy`) serving federated search (`https://search.kung.nyc` behind Cloudflare Access (`Email Authentication`), JSON API enabled) alongside headless markdown extraction (`crawl4ai-svc.searxng.svc:11235`).
+   * **What It Does:** Dual-container Pod (`searxng-deploy`) serving federated search (`https://search.kung.nyc` behind Cloudflare Access, JSON API enabled) alongside headless markdown extraction (`crawl4ai-svc.searxng.svc:11235`).
    * **Commands & Verify:**
      ```bash
      ~/00-Installation-Testing/20-SearXNG-Crawl4AI.sh          # Or: Menu.sh 20
@@ -1263,8 +1265,8 @@ Every module script (`01-*.sh` through `21-*.sh`) follows one clean 3-mode contr
 6. **Module `[21]` - CrispASR Audio Engine (`21-CrispASR-Audio.sh` - `thewh1teagle/kokoro-onnx` TTS + `cstr/qwen3-asr-0.6b-GGUF` STT):**
    * **1) Minimal `python:3.12-slim-bookworm` Runtime (`3-CrispASR-Kokoro-ONNX-Deployment.yaml` & `My-CrispASR-Kokoro-ONNX-Config.yaml`):**
      * Boots lean without multi-gigabyte PyTorch bloat. First boot builds `/opt/crispasr/venv` with `fastapi`, `uvicorn`, `crispasr`, `kokoro-onnx`, `onnxruntime`, `"misaki[zh,ja]"`, host-compiled `pyopenjtalk`, full `unidic`, static `ffmpeg`/`ffprobe`, then touches `.ready_cpu_kokoro_onnx_v1` so restarts launch in seconds.
-     * Updated `My-CrispASR-Kokoro-ONNX-Config.yaml` aligns `TTS_MODEL_DIR` and `TTS_MODEL_FILE` (`kokoro-v1.0.onnx` + `voices-v1.0.bin`, 54 voices across 9 languages, `TTS_THREADS=8`) seamlessly with `[95] Implement LLM`, while `cstr/qwen3-asr-0.6b-GGUF` runs STT via `crispasr.Session(..., backend="qwen3", n_threads=12)`.
-   * **2) Interactive Online Web Studio (`My-CrispASR-Kokoro-ONNX-WebUI.yaml` - `https://audio.kung.nyc` behind Cloudflare Access (`Email Authentication`)):**
+     * `My-CrispASR-Kokoro-ONNX-Config.yaml` aligns `TTS_MODEL_DIR` and `TTS_MODEL_FILE` (`kokoro-v1.0.onnx` + `voices-v1.0.bin`, 54 voices across 9 languages, `TTS_THREADS=8`) seamlessly with `[95] Implement LLM`, while `cstr/qwen3-asr-0.6b-GGUF` runs STT via `crispasr.Session(..., backend="qwen3", n_threads=12)`.
+   * **2) Interactive Online Web Studio (`My-CrispASR-Kokoro-ONNX-WebUI.yaml` - `https://audio.kung.nyc` behind Cloudflare Access):**
      * **Themes & API Controls:** 5 themes (`Cyber`, `Emerald`, `Sunset`, `Rose`, `Ocean`), Light/Dark mode, multi-locale UI (`en-US`, `en-GB`, `zh-CN`, `zh-TW`, `ja-JP`, `es-ES`, `fr-FR`, `it-IT`, `pt-BR`, `hi-IN`), customizable API Base URL & Bearer Token, adjustable highlight font size, 5 waveform color palettes, live inspection across all 11 rule flags.
      * **Karaoke Word Highlighting & 5 Visualizers:** Duration-computed live word tracking (`assignTimingsFromDuration`) with click-to-seek, 5 Web Audio visualizers (`Neon Bars`, `Mirror Wave`, `Aurora Ribbon`, `LED Peak`, `Pulse Ring`), `0.5x-2.0x` voice speed, merged audio download, 15-item Session History, STT drag-and-drop / mic recording with SRT & WebVTT export.
    * **3) Custom Text Normalization & G2P Rules (`My-CrispASR-Kokoro-ONNX-Rules.yaml` -> `/app/rules.py`):**
