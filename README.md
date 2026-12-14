@@ -1761,131 +1761,185 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
 
  [1] SWE-bench Pro
      Task:</b> Implement RangeModule tracking half-open [left, right) intervals (add/remove/query).
-     <b>Retry Hint (Custom):</b> Maintain a sorted list of disjoint intervals using bisect, and do not include any test code or assert statements.
+     <b>Prompt:</b> Implement Python class `RangeModule` tracking half-open intervals `[left, right)` with:
+             - `add_range(left: int, right: int) -> None`
+             - `remove_range(left: int, right: int) -> None`
+             - `query_range(left: int, right: int) -> bool` (True iff EVERY real number in `[left, right)` is tracked).
+             Handle adjacent merges, partial splits, empty ranges, and 5000 ops efficiently. Output ONLY ```python ... ```.
+     <b>Retry Hint:</b> Maintain a sorted list of disjoint intervals using bisect, and do not include any test code or assert statements.
 
  <b>[2] DeepSWE v1.1
      Task:</b> Implement strict O(1) LFUCache(capacity) with LRU tie-breaking & capacity==0 handling.
-     <b>Retry Hint (Custom):</b> Use defaultdict(OrderedDict) for frequency buckets, and always increment min_freq when the min_freq bucket becomes empty.
+     <b>Prompt:</b> Implement Python class `LFUCache(capacity: int)` with strict O(1) `get(key: int) -> int` (-1 if absent) and `put(key: int, value: int) -> None`. Tie-break least-frequently-used evictions by least-recently-used. Must handle `capacity == 0` and updating existing keys. Output ONLY ```python ... ```.
+     <b>Retry Hint:</b> Use defaultdict(OrderedDict) for frequency buckets, and always increment min_freq when the min_freq bucket becomes empty.
 
  <b>[3] Terminal-Bench 2.1
      Task:</b> Portable POSIX awk one-liner (no gawk/system/getline/pipes) finding highest avg 5xx latency endpoint formatted to 1 decimal place (/v1/embed 455.0).
-     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<awk exit/stdout mismatch>). Carefully fix the issue and verify edge cases.
+     <b>Prompt:</b> Write a portable POSIX `awk` one-liner (no gawk-only extensions, no `system`/`getline`/pipes) that reads whitespace-separated log lines `<ts> <endpoint> <status> <latency_ms>`, ignores malformed lines with NF<4 and non-5xx statuses, and prints ONLY the single endpoint with the HIGHEST average latency among HTTP 500-599 responses formatted as `<endpoint> <avg>` rounded to 1 decimal place (e.g. `/api/x 245.5`). Output ONLY the awk command.
 
  <b>[4] SWE-bench Multiling
      Task:</b> From-scratch RFC 3629 UTF-8 byte validator is_valid_utf8(bytes) rejecting overlong, surrogate, >U+10FFFF, and truncated bytes (forbids .decode/codecs/str encoding).
-     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion/forbidden API error>). Carefully fix the issue and verify edge cases.
+     <b>Prompt:</b> Write Python `is_valid_utf8(data: bytes) -> bool` strictly implementing RFC 3629 UTF-8 byte validation FROM SCRATCH without calling `.decode()`, `codecs`, or `str(..., encoding)`. Must reject overlong encodings (e.g. `C0 AF`, `E0 80 AF`, `F0 80 80 AF`), UTF-16 surrogates (`U+D800..U+DFFF`), codepoints `> U+10FFFF`, and truncated sequences. Output ONLY ```python ... ```.
 
  <b>[5] FrontierCode-AA
      Task:</b> 2D grid Bitmask BFS shortest_path_all_keys(grid) for keys a-f and locks A-F.
-     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion error>). Carefully fix the issue and verify edge cases.
+     <b>Prompt:</b> Write Python `shortest_path_all_keys(grid: list[str]) -> int`. In the 2D grid: `.` empty, `#` wall, `@` start, `a`-`f` keys, `A`-`F` locks (passable only with matching key). Return minimum 4-directional steps to collect ALL keys, or `-1` if impossible. Output ONLY ```python ... ```.
 
  <b>[6] Claw-Eval (Avg)
      Task:</b> From-scratch recursive-descent parse_json(s) (no json/eval/ast) raising ValueError on trailing commas, leading zeros (01), or trailing garbage.
-     <b>Retry Hint (Custom):</b> Use a simple index-pointer recursive descent parser class. Keep reasoning brief and output the complete Python function directly.
+     <b>Prompt:</b> Write a recursive-descent Python function `parse_json(s: str)` FROM SCRATCH (NO `import json`, `eval`, `ast`). Must parse nested dicts, lists, strings with `\\\"`, `\\\\`, `\\n`, `\\uXXXX` escapes, ints, negative/scientific floats, `true`, `false`, `null`, and raise `ValueError` on trailing commas, leading zeros (`01`), or trailing garbage. Output ONLY ```python ... ```.
+     <b>Retry Hint:</b> Use a simple index-pointer recursive descent parser class. Keep reasoning brief and output the complete Python function directly.
 
  <b>[7] QwenClawBench
      Task:</b> 5-field Cron next-run calculator next_cron(expr, start) handling leap years (2024 vs 2100) and standard cron OR semantics when both dom and dow are restricted.
-     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion error>). Carefully fix the issue and verify edge cases.
+     <b>Prompt:</b> Write Python `next_cron(expr: str, start: tuple[int,int,int,int,int]) -> tuple[int,int,int,int,int]` taking standard 5-field cron `min hour dom month dow` (`0=Sun..6=Sat`, supporting `*`, `*/s`, `a-b`, `a-b/s`, commas) and `start=(year,month,day,hour,minute)`. Return the earliest matching tuple STRICTLY AFTER `start`. Handle leap years (2024 leap, 2100 non-leap) and standard cron OR semantics when both dom and dow are restricted. Output ONLY ```python ... ```.
 
  <b>[8] NL2Repo
      Task:</b> O(log n) RangeBIT(n) supporting inclusive range_add & range_sum (n=100k, 20k ops).
-     <b>Retry Hint (Custom):</b> Use two 1-indexed Fenwick trees of size n + 2 (or guard i <= n) to avoid IndexError when updating r + 2.
+     Prompt: Implement Python class `RangeBIT(n: int)` (0-indexed array of length `n` initialized to 0) supporting:
+             - `range_add(l: int, r: int, val: int) -> None` (inclusive `[l, r]`)
+             - `range_sum(l: int, r: int) -> int` (inclusive `[l, r]`)
+             Both operations MUST run in O(log n) time (tested up to n=100000 with 20000 ops). Output ONLY ```python ... ```.
+     <b>Retry Hint:</b> Use two 1-indexed Fenwick trees of size n + 2 (or guard i <= n) to avoid IndexError when updating r + 2.
 
 <b>[9-14] General & Tool Agent (Graded via Strict JSON Schema / Exact Answer Validators):
 
  [9] Tau2-Bench
      Task:</b> Order 4 K8s PVC deletion tools under 3 dependency policies (JSON steps array).
-     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
+     <b>Prompt:</b> Policies:
+             1. Never `delete_pvc` while any pod mounts it (scale deployment to 0 first).
+             2. Never `scale_deploy` to 0 if `pdb_min_available > 0` without first running `patch_pdb(min=0)`.
+             3. Never `patch_pdb` unless `maintenance_mode` is enabled via `set_maintenance(true)`.
+             Current state: `maintenance_mode=false`, `pdb_min_available=1`, `replicas=2`, PVC `db-pvc` must be deleted.
+             Output ONLY JSON listing the EXACT 4-step ordered tool sequence: {\"steps\": [\"tool1\", \"tool2\", \"tool3\", \"tool4\"]} using names from: `set_maintenance`, `patch_pdb`, `scale_deploy`, `delete_pvc`.
 
  <b>[10] VITA-Bench
       Task:</b> Detect startup dependency cycle ([auth,postgres,vault]) & ready nodes (JSON).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
+      <b>Prompt:</b> Service startup dependencies:
+              - `gateway` requires `auth` and `litellm`
+              - `litellm` requires `valkey` and `llamacpp`
+              - `auth` requires `postgres`
+              - `postgres` requires `vault`
+              - `vault` requires `auth` (misconfiguration!)
+              Identify the exact cyclic nodes (sorted alphabetically) and the non-cyclic services that CAN start immediately with zero dependencies among `{gateway, auth, litellm, valkey, llamacpp, postgres, vault}`.
+              Output ONLY JSON: {\"cycle\": [...], \"ready_immediately\": [...] } (both arrays sorted alphabetically).
 
  <b>[11] DeepPlanning
       Task:</b> 4-Core non-preemptive RCPSP scheduling minimum makespan (ANSWER: 12).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '12'>). Carefully fix & verify.
+      <b>Prompt:</b> Resource-Constrained Scheduling (RCPSP) with a HARD cluster limit of 4 CPU cores total (no preemption):
+              - Task A: 3h, 2 cores, deps=[]
+              - Task B: 4h, 2 cores, deps=[]
+              - Task C: 2h, 3 cores, deps=[A]
+              - Task D: 5h, 2 cores, deps=[A]
+              - Task E: 3h, 2 cores, deps=[B]
+              - Task F: 2h, 3 cores, deps=[C, D, E]
+              What is the EXACT minimum total hours (makespan) to finish all 6 tasks? End with `ANSWER: <integer>`.
 
  <b>[12] MCPMark
       Task:</b> Build JSON-RPC 2.0 batch array of 2 MCP tools/call objects avoiding deprecated kv_put.
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON schema mismatch>). Carefully fix.
+      <b>Prompt:</b> Tools available: `kv_get(key)` [active], `kv_set(key, ttl_sec)` [active], `kv_put(key)` [DEPRECATED - do not use].
+              Construct a valid JSON-RPC 2.0 BATCH (JSON array of 2 MCP `tools/call` objects):
+              1. `id: 101`: call active read tool for key `session:42`.
+              2. `id: 102`: call active write tool for key `session:42` with integer `ttl_sec: 300`.
+              Output ONLY the JSON array.
 
  <b>[13] APEX-Agents v1.1
       Task: </b>Multi-hop K8s config audit identifying all failing defect codes (JSON defects array).
-      <b>Retry Hint (Custom):</b> Include both root-cause misconfigurations AND any secondary runtime blocks triggered by them (e.g., misconfigured port -> NetworkPolicy).
+      <b>Prompt:</b> Audit these 4 snippets and identify ALL failing defect codes from `{PORT_MISMATCH, SECRET_KEY_MISMATCH, CACHE_TYPE_UNSUPPORTED, NETPOL_DENY}`:
+              [1] llamacpp-rocm-svc exposes port `8080`, targetPort `8080`.
+              [2] LiteLLM config points `api_base: http://llamacpp-rocm-svc.llamacpp-rocm.svc:8081/v1`.
+              [3] Secret `llamacpp-api-key` stores key `api-key`, while Deployment env reads `secretKeyRef.key: api_key`.
+              [4] NetworkPolicy on `litellm` allows egress TCP `6379` and `8080`, denying all other egress.
+              Output ONLY JSON: {\"defects\": [...]} (sorted alphabetically).
+      <b>Retry Hint:</b> Include both root-cause misconfigurations AND any secondary runtime blocks triggered by them (e.g., misconfigured port -> NetworkPolicy).
 
  <b>[14] WideSearch
       Task:</b> Reconcile latest config across 4 temporal logs with unit conversion & rollback (JSON).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
+      <b>Prompt:</b> Reconcile the LATEST valid configuration from these logs (later timestamps override earlier ones):
+              [2026-01-05] Initial spec: ctx=65536, draft_max=5, timeout=2.5 minutes.
+              [2026-02-10] Patch A: doubled ctx to 131072, reduced draft_max by 2.
+              [2026-03-01] Patch B: increased timeout by 150 seconds.
+              [2026-03-02] Rollback note: Patch B was NOT rolled back; only a failed draft_max=8 experiment was reverted to Patch A.
+              Output ONLY JSON: {\"ctx\": int, \"draft_max\": int, \"timeout_sec\": int}.
 
 <b>[15-18] Knowledge & Architecture (Exact Mathematical & Systems Reasoning):
 
  [15] MMLU-Pro
       Task:</b> Exact GQA KV Cache MiB (131,072 ctx, 48 layers, n_kv_heads=4, head_dim=128, FP16 -> 12288).
-      <b>Retry Hint (Dynamic)</b>: Previous attempt failed (<expected '12288'>). Carefully fix & verify.
+      <b>Prompt:</b> Calculate the exact KV Cache memory in MiB (1 MiB = 1024^2 bytes) for a single sequence of length 131,072 tokens on a 48-layer Transformer using GQA with `n_kv_heads = 4`, `head_dim = 128`, storing both K and V in FP16 (2 bytes/element). End with `ANSWER: <integer>`.
 
  <b>[16] MMLU-Redux
       Task:</b> Raft paper Figure 8 safety corner case on committing prior-term entries (ANSWER: B).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected 'B'>). Carefully fix & verify.
+      <b>Prompt:</b> In Ongaro & Ousterhout's Raft paper (Figure 8 safety corner case), why is a new leader FORBIDDEN from directly committing a log entry from a PREVIOUS term merely because it is stored on a majority of servers?
+              A) Because Raft followers reject AppendEntries containing older term numbers
+              B) Because a future leader with a higher term could still overwrite that majority-replicated old-term entry; the leader must only commit by counting replicas for entries from its CURRENT term (committing prior entries indirectly)
+              C) Because old-term entries cannot be persisted to WAL until a snapshot completes
+              D) Because Raft requires unanimous agreement (all N nodes) to commit entries from earlier terms
+              Reply ONLY with `ANSWER: <letter>`.
 
  <b>[17] SuperGPQA
       Task:</b> Two-qubit pure state reduced density matrix purity Tr(rho_A^2) (ANSWER: 41/50).
-      <b>Retry Hint (Dynamic)</b>: Previous attempt failed (<expected '41/50'>). Carefully fix & verify.
+      <b>Prompt:</b> Consider the normalized two-qubit pure state `|psi> = (1/sqrt(10)) * (|00> + 2|01> + 2|10> + |11>)`. Let `rho_A = Tr_B(|psi><psi|)` be the reduced density matrix of subsystem A. Compute the exact purity `Tr(rho_A^2)` as a reduced fraction `p/q`. End with `ANSWER: <p/q>`.
 
  <b>[18] Qwen4-Arch QA
       Task:</b> MTP speculative decoding expected tokens/step for K=3, alpha=0.6 (ANSWER: 2.176).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '2.176'>). Carefully fix & verify.
+      <b>Prompt:</b> In MTP speculative decoding with `K = 3` draft tokens (`spec-draft-n-max = 3`), independent token acceptance probability `alpha = 0.6`, and 1 bonus token sampled whenever all K draft tokens are accepted (standard Leviathan et al. expectation `(1 - alpha^(K+1)) / (1 - alpha)`), compute the EXACT expected tokens emitted per verification step as a decimal. End with `ANSWER: <decimal>`.
 
 <b>[19-24] STEM & Reasoning (Competition Math, Physics & Digit DP):
 
  [19] GPQA-Diamond
       Task:</b> Relativistic inelastic head-on collision composite rest mass M^2/m^2 (ANSWER: 21).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '21'>). Carefully fix & verify.
+      <b>Prompt:</b> A relativistic particle of rest mass `m` with kinetic energy `3*m*c^2` collides head-on with a stationary particle of rest mass `2*m` and sticks to it, forming a single composite particle of rest mass `M`. Compute the exact integer value of `M^2 / m^2`. End with `ANSWER: <integer>`.
 
  <b>[20] HLE
       Task:</b> Wheel graph W_6 proper vertex colorings with k=4 labeled colors (ANSWER: 120).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '120'>). Carefully fix & verify.
+      <b>Prompt:</b> Let `W_6` be the 6-vertex wheel graph consisting of a single central hub vertex adjacent to all 5 vertices of a 5-cycle `C_5`. How many proper vertex colorings of `W_6` exist using at most `k = 4` labeled colors? End with `ANSWER: <integer>`.
 
  <b>[21] LiveCodeBench v6
       Task:</b> Digit DP count_valid_numbers(L, R, m) up to 10^15 (no adjacent identical digits, digit sum divisible by m) verified via live Python execution.
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion/timeout>). Carefully fix & verify.
+      <b>Prompt:</b> Write Python `count_valid_numbers(L: int, R: int, m: int) -> int` returning the count of integers `x` in `[L, R]` (1 <= L <= R <= 10^15, 1 <= m <= 50) whose base-10 representation has NO two adjacent identical digits AND whose sum of digits is divisible by `m`. Must use Digit DP (O(log R * 10 * m)). Output ONLY ```python ... ```.
 
  <b>[22] HMMT Feb 26
       Task:</b> Last three digits of power tower 7^(7^7) mod 1000 (ANSWER: 343).
-      <b>Retry Hint (Dynamic)</b>: Previous attempt failed (<expected '343'>). Carefully fix & verify.
+      <b>Prompt:</b> Find the last three digits of `7^(7^7)` (i.e. `7^(7^7) mod 1000`). End with `ANSWER: <3-digit integer>`.
 
  <b>[23] IMOAnswerBench
       Task:</b> Degree-2026 Lagrange polynomial P(k)=k/(k+1) -> compute 2028*P(2027) (ANSWER: 2026).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '2026'>). Carefully fix & verify.
+      <b>Prompt:</b> Let `P(x)` be a polynomial of degree 2026 such that `P(k) = k / (k + 1)` for all integers `k = 0, 1, 2, ..., 2026`. Compute the exact integer value of `2028 * P(2027)`. End with `ANSWER: <integer>`.
 
  <b>[24] AIME26
       Task:</b> Count ordered positive integer triples (a,b,c) matching 3 pairwise LCMs (ANSWER: 75).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '75'>). Carefully fix & verify.
+      <b>Prompt:</b> Find the number of ordered triples `(a, b, c)` of positive integers satisfying:
+              - `lcm(a, b) = 2^3 * 3^2 * 5^1`
+              - `lcm(b, c) = 2^2 * 3^3 * 5^2`
+              - `lcm(c, a) = 2^3 * 3^3 * 5^2`
+              End with `ANSWER: <integer>`.
 
 <b>[25-30] Multimodal Vision (mmproj) (Pure-Python Synthetic PNG Generation & Base64 Vision API):
 
  [25] RealWorldQA
       Task:</b> Read 256x256 synthetic analog clock (short black hour, long red minute -> 04:40).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '04:40'>). Carefully fix & verify.
+      <b>Prompt:</b> Read the analog clock carefully (short thick black hand = hour, long red hand = minute). What exact time is shown in `HH:MM` 12-hour format (e.g. `03:15`)? Reply ONLY with `ANSWER: <HH:MM>`.
 
  <b>[26] ERQA
       Task:</b> Shortest orthogonal BFS steps from GREEN(0,0) to RED(4,4) in 5x5 maze PNG (ANSWER: 12).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '12'>). Carefully fix & verify.
+      <b>Prompt:</b> This 5x5 grid maze has a GREEN start cell (top-left), a RED goal cell (bottom-right), WHITE open cells, and BLACK walls. Moving only orthogonally (up/down/left/right) by 1 cell per step, what is the EXACT minimum number of steps from GREEN to RED? End with `ANSWER: <integer>`.
 
  <b>[27] ChartoGraphy
       Task:</b> Read 4-bar chart PNG (A=30,B=80,C=50,D=90) and compute top2 - bottom2 (ANSWER: 90).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '90'>). Carefully fix & verify.
+      <b>Prompt:</b> Read the exact values of all four bars (A, B, C, D) from the y-axis gridlines. Compute `(sum of the 2 TALLEST bars) - (sum of the 2 SHORTEST bars)`. End with `ANSWER: <integer>`.
 
  <b>[28] MMMU-Pro Vision
       Task:</b> Count shapes in 4x4 grid PNG that are BOTH Blue AND Triangles (ANSWER: 3).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '3'>). Carefully fix & verify.
+      <b>Prompt:</b> Inspect all 16 shapes in this 4x4 grid. Count ONLY the shapes that are BOTH **BLUE** AND **TRIANGLES** (ignore blue squares, blue circles, red triangles, and green triangles). End with `ANSWER: <integer>`.
 
  <b>[29] DocVQA-Visual
       Task:</b> OCR 5x7 bitmap receipt PNG (ITEM A: 147, ITEM B: 285, DISC: -64 -> net 368).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '368'>). Carefully fix & verify.
+      <b>Prompt:</b> Read the three signed numbers shown on this receipt (`ITEM A`, `ITEM B`, and negative `DISC`) and compute the exact net total (`ITEM A + ITEM B + DISC`). End with `ANSWER: <integer>`.
 
  <b>[30] MathVista-Visual
       Task:</b> Read 3 red vertices (1,1),(7,2),(3,7) on 0..8 grid PNG & compute area (ANSWER: 17).
-      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '17'>). Carefully fix & verify.
+      <b>Prompt:</b> Read the exact `(x, y)` coordinates of the 3 red vertices of the shaded blue triangle on this 0..8 grid and compute its exact area. End with `ANSWER: <integer>`.
 </pre>
 
 **Run Diagnostic Command:**
