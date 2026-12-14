@@ -7,7 +7,7 @@
  ╚════╝╚═╝╚═════╝ ╚════╝    ╚═╝╚═════╝ ╚════╝  ╚════╝     ╚═════╝╚═════╝╚═╝     ╚═╝ ╚════╝ ╚═╝     ╚═════╝
 <i>Author: Suen Ming Kung</i>
 <b>CISC 4900 Project: Cloud-Native Scalable AI Infrastructure</b>
-<b>Sovereign LLMOps, Zero-Trust GitOps, AMD ROCm Hardware Accelerated AI Platform</b>
+<b>An Enterprise-Grade Sovereign LLMOps, Zero-Trust GitOps, Heterogeneous GPU Architecture (AMD ROCm/CUDA) Distributed Inference AI Platform</b>
 </pre>
 
 <p align="center">
