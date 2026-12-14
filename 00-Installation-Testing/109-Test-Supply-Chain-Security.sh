@@ -136,7 +136,7 @@ if [ -d "$MODELS_DIR" ]; then
         log_fail "GGUF Checksum MISMATCH! Model file may be corrupted or tampered in $MODELS_DIR."
       fi
     else
-      log_warn "No baseline manifest found at $MANIFEST_FILE ($GGUF_CNT GGUF file(s) present). Generate one via: (cd $MODELS_DIR && sha256sum *.gguf > SHA256SUMS.verified)"
+      log_warn "No baseline manifest found at $MANIFEST_FILE ($GGUF_CNT GGUF file(s) present). Generate one via: (cd \"$MODELS_DIR\" && find -L . -maxdepth 3 -type f -name '*.gguf' -exec sha256sum {} + > SHA256SUMS.verified)"
     fi
   else
     log_info "No .gguf files currently in $MODELS_DIR."

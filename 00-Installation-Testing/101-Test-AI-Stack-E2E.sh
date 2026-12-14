@@ -94,7 +94,6 @@ fi
 echo ""
 echo "=== 3. LiteLLM API Gateway & Model Registry ==="
 LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || \
-             kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || \
              kubectl get svc -n litellm -l app=litellm -o jsonpath='{.items[0].spec.clusterIP}' 2>/dev/null || echo "")
 
 if [ -n "$LITELLM_IP" ]; then

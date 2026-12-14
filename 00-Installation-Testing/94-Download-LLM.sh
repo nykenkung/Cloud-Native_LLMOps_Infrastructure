@@ -19,8 +19,8 @@ MODELS=(
 
   "https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/resolve/main/qwen3-reranker-0.6b-q8_0.gguf"
 
-  "https://huggingface.co/cstr/omnivoice-GGUF/blob/main/omnivoice-q4_k.gguf"
-  "https://huggingface.co/cstr/omnivoice-GGUF/blob/main/omnivoice-tokenizer-q8_0.gguf"
+  "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
+  "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin"
 
   "https://huggingface.co/cstr/qwen3-asr-0.6b-GGUF/blob/main/qwen3-asr-0.6b-q4_k-imatrix.gguf"
 )
@@ -67,6 +67,18 @@ parse_url_entry() {
     M_REPO="${BASH_REMATCH[1]}"
     M_DIR="${M_REPO/\//__}"
     M_OUT="$M_DIR"
+  elif [[ "$entry" =~ ^https?://github\.com/([^/]+/[^/]+)/releases/download/[^/]+/(.+)$ ]]; then
+    M_TYPE="file"
+    M_REPO="${BASH_REMATCH[1]}"
+    M_DIR="${M_REPO/\//__}"
+    M_URL="$entry"
+    M_OUT="$(basename "$M_URL")"
+  elif [[ "$entry" =~ ^https?://github\.com/([^/]+/[^/]+)/(blob|raw)/[^/]+/(.+)$ ]]; then
+    M_TYPE="file"
+    M_REPO="${BASH_REMATCH[1]}"
+    M_DIR="${M_REPO/\//__}"
+    M_URL="${entry/\/blob\//\/raw\/}"
+    M_OUT="$(basename "$M_URL")"
   else
     echo "[ERROR] Unsupported URL format: $entry"
     return 1
@@ -90,7 +102,7 @@ download_file_url() {
 
   local aria_headers=()
   local curl_headers=()
-  if [ -n "${HF_TOKEN:-}" ]; then
+  if [ -n "${HF_TOKEN:-}" ] && [[ "$url" =~ ^https?://huggingface\.co/ ]]; then
     aria_headers=(--header="Authorization: Bearer $HF_TOKEN")
     curl_headers=(-H "Authorization: Bearer $HF_TOKEN")
   fi

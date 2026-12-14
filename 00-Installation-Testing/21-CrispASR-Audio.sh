@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ================================================================================
-#  [21] CrispASR Audio Engine (Qwen3-ASR-0.6B STT + CosyVoice3-0.5B TTS on ROCm/HIP)
-#  OpenAI-Compatible `/v1/audio/transcriptions` & `/v1/audio/speech` + Gradio Studio
+#  [21] CrispASR Audio Engine (Kokoro-ONNX TTS + Qwen3-ASR-0.6B STT on ROCm/HIP)
+#  OpenAI-Compatible `/v1/audio/speech` & `/v1/audio/transcriptions`
 #
 #  Usage: ./21-CrispASR-Audio.sh [-test|-delete]
 #         (No arguments: Install if new, or Re-apply & Restart if already installed)
@@ -67,10 +67,10 @@ do_test() {
   fi
 
   MODELS_RES=$(curl -s --max-time 5 -H "Authorization: Bearer ${API_KEY}" "http://${CRISPASR_IP}:8000/v1/models" 2>/dev/null || echo "")
-  if echo "$MODELS_RES" | grep -q "cosyvoice3" && echo "$MODELS_RES" | grep -q "qwen3-asr"; then
-    echo "[OK] CrispASR Models Registered: cstr/cosyvoice3-0.5b-2512-GGUF (TTS) + cstr/qwen3-asr-0.6b-GGUF (STT)"
+  if echo "$MODELS_RES" | grep -q "thewh1teagle/kokoro-onnx" && echo "$MODELS_RES" | grep -q "cstr/qwen3-asr-0.6b-GGUF"; then
+       echo "[OK] CrispASR Models Registered: thewh1teagle/kokoro-onnx (TTS) + cstr/qwen3-asr-0.6b-GGUF (STT)"
   else
-    fail_exit "[FAIL] Expected CosyVoice3 / Qwen3-ASR models missing: $MODELS_RES"
+    fail_exit "[FAIL] Expected thewh1teagle/kokoro-onnx (TTS) / cstr/qwen3-asr-0.6b-GGUF (STT) models missing: $MODELS_RES"
   fi
 
   echo "=== [21 CrispASR Verification Completed Successfully] ==="
@@ -79,7 +79,7 @@ do_test() {
 do_delete() {
   kubectl delete -f "$HOME/21-CrispASR-Audio" --ignore-not-found
   kubectl delete ns crispasr --ignore-not-found
-  sudo rm -f /opt/crispasr/venv/.ready_hip_v1
+  sudo rm -f /opt/crispasr/venv/.ready_cpu_kokoro_onnx_v1
   echo "=== [21 CrispASR Deletion Completed Successfully] ==="
 }
 

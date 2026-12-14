@@ -47,7 +47,7 @@ do_test() {
   else
     fail_exit "[FAIL] LiteLLM pods are not Running"
   fi
-  LITELLM_IP=$(kubectl get svc -n litellm litellm -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+  LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
   if [ -z "$LITELLM_IP" ]; then
     fail_exit "[FAIL] LiteLLM service IP not found in namespace litellm"
   fi

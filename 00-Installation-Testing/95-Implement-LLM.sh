@@ -51,7 +51,7 @@ def parse_ini_model(path):
     raw = read_f(path)
     m = re.search(r"^\s{4}\[(?!\*)([^\]]+)\]\s*\n((?:\s{4}.*\n?)*)", raw, re.M)
     if not m:
-        return {"name": "", "model": "", "mmproj": "", "draft": "", "lora": "", "lora_scale": "", "alias": ""}
+        return {"name": "", "model": "", "mmproj": "", "draft-mtp": "", "lora": "", "lora_scale": "", "alias": ""}
     sec, body = m.group(1).strip(), m.group(2)
     get = lambda k: (re.search(rf"^\s*{k}\s*=\s*(.+)$", body, re.M) or [None, ""])[1].strip()
     lora_raw = get("lora-scaled")
@@ -67,7 +67,7 @@ def parse_ini_model(path):
         "name": sec,
         "model": get("model"),
         "mmproj": get("mmproj"),
-        "draft": get("model-draft"),
+        "draft-mtp": get("model-draft"),
         "lora": lora_path,
         "lora_scale": lora_scale,
         "alias": get("alias"),
@@ -190,10 +190,10 @@ def show_dashboard():
     print(" [95] Cluster LLM & Audio Model Manager")
     print("=" * 90)
     print(f" Main LLM: [{llm['name'] or 'NONE'}] (alias={llm['alias'] or 'NONE'}) ({f_llama})")
-    print(f" [1]       model = {llm['model'] or '-'}")
-    print(f" [2]      mmproj = {llm['mmproj'] or '(Disabled)'}")
-    print(f" [3] model-draft = {llm['draft'] or '(Disabled / Native MTP)'}")
-    print(f" [4] {lora_key:>11s} = {lora_val}")
+    print(f" [1]     model = {llm['model'] or '-'}")
+    print(f" [2]    mmproj = {llm['mmproj'] or '(Disabled)'}")
+    print(f" [3] draft-mtp = {llm['draft-mtp'] or '(Disabled / Native MTP)'}")
+    print(f" [4] {lora_key:>9s} = {lora_val}")
     print(f"{p_lt_main}model_name: {wild_name}")
     print(f"{' ' * len(p_lt_main)}api_base: {lt_wild.get('base') or '-'}")
     print("-" * 90)
@@ -207,7 +207,8 @@ def show_dashboard():
     print(f"{p_lt_sub}model_name: {lt_tts.get('name') or 'NONE'}")
     print(f"{' ' * len(p_lt_sub)}api_base: {lt_tts.get('base') or '-'}")
     print(f"     ({f_openwebui}): AUDIO_TTS_MODEL: {ow['tts'] or 'NONE'}")
-    print(f"       AUDIO_TTS_OPENAI_API_BASE_URL: {ow['tts_url'] or '-'}\n")
+    print(f"       AUDIO_TTS_OPENAI_API_BASE_URL: {ow['tts_url'] or '-'}")
+    print("-" * 90)
     print(f" [7] STT Audio: [{ca['stt_eng'] or 'NONE'}] (STT_MODEL_ID={ca['stt_id'] or 'NONE'}) ({f_crispasr})")
     print(f"                {stt_full}")
     print(f"{p_lt_sub}model_name: {lt_stt.get('name') or 'NONE'}")
@@ -216,10 +217,10 @@ def show_dashboard():
     print(f"       AUDIO_STT_OPENAI_API_BASE_URL: {ow['stt_url'] or '-'}")
 
     s_lt_llm = "OK" if (lt_wild.get("model") == "openai/*" and "llamacpp-rocm-svc" in lt_wild.get("base", "")) else "MISMATCH"
-    s_tts = "OK" if (lt_tts.get("name") == ca["tts_id"] and lt_tts.get("model") == f"openai/{ca['tts_id']}") else "MISMATCH"
-    s_stt = "OK" if (lt_stt.get("name") == ca["stt_id"] and lt_stt.get("model") == f"openai/{ca['stt_id']}") else "MISMATCH"
-    s_ow_rr = "OK" if (ow["rerank"] in (rr["name"], rr["alias"], os.path.basename(rr["model"]))) else "MISMATCH"
-    s_ow_aud = "OK" if (ow["tts"] == ca["tts_id"] and ow["stt"] == ca["stt_id"]) else "MISMATCH"
+    s_tts = "OK" if (ca["tts_id"] and lt_tts.get("name") == ca["tts_id"] and lt_tts.get("model") == f"openai/{ca['tts_id']}") else "MISMATCH"
+    s_stt = "OK" if (ca["stt_id"] and lt_stt.get("name") == ca["stt_id"] and lt_stt.get("model") == f"openai/{ca['stt_id']}") else "MISMATCH"
+    s_ow_rr = "OK" if (ow["rerank"] and ow["rerank"] in (rr["name"], rr["alias"], os.path.basename(rr["model"]))) else "MISMATCH"
+    s_ow_aud = "OK" if (ca["tts_id"] and ca["stt_id"] and ow["tts"] == ca["tts_id"] and ow["stt"] == ca["stt_id"]) else "MISMATCH"
 
     print("-" * 90)
     print(" Config Sync & Runtime Status:")
@@ -230,18 +231,36 @@ def show_dashboard():
     print("=" * 90)
     print()
 
-def update_ini_section(path, sec_name, kv_list):
+def update_ini_section(path, sec_name, kv_list, managed_keys=None):
     raw = read_f(path)
-    idx = re.search(r"^\s{4}\[(?!\*)[^\]]+\]", raw, re.M)
-    head = raw[:idx.start()].rstrip() if idx else raw.rstrip()
-    block = [f"    [{sec_name}]"] + [f"    {k} = {v}" for k, v in kv_list if v]
-    write_f(path, head + "\n\n" + "\n".join(block) + "\n")
+    m = re.search(r"^\s{4}\[(?!\*)[^\]]+\]\s*\n((?:\s{4}.*\n?)*)", raw, re.M)
+    extra = []
+    if m and managed_keys is not None:
+        for ln in m.group(1).splitlines():
+            km = re.match(r"^\s*([^=\s]+)\s*=", ln)
+            if km and km.group(1) not in managed_keys:
+                extra.append(ln.strip())
+    lines = (
+        [f"    [{sec_name}]"]
+        + [f"    {k} = {v}" for k, v in kv_list if v]
+        + [f"    {e}" for e in extra]
+    )
+    block = "\n".join(lines) + "\n"
+    if m:
+        new_raw = raw[:m.start()] + block + raw[m.end():]
+    else:
+        new_raw = raw.rstrip() + "\n\n" + block
+    write_f(path, new_raw)
 
 def update_litellm_audio(mode, model_id):
     raw = read_f(CFG["litellm"])
     if not raw: return
-    pat = rf"(-\s*model_name:\s*)[^\n]+(\n\s*litellm_params:\n\s*model:\s*)[^\n]+((?:\n\s+[^\n]+)*?\n\s*model_info:\n\s*mode:\s*[\"']?{mode}[\"']?)"
-    raw = re.sub(pat, rf"\1{model_id}\2openai/{model_id}\3", raw, count=1)
+    pat = (
+        r"(-\s*model_name:\s*)[^\n]+"
+        r"(\n[ \t]+litellm_params:\n[ \t]+model:\s*)[^\n]+"
+        rf"((?:\n[ \t]+(?!-\s*model_name:)[^\n]+)*?\n[ \t]+model_info:\n[ \t]+mode:\s*[\"']?{mode}[\"']?)"
+    )
+    raw = re.sub(pat, rf"\g<1>{model_id}\g<2>openai/{model_id}\g<3>", raw, count=1)
     write_f(CFG["litellm"], raw)
 
 def update_openwebui_kv(updates):
@@ -272,23 +291,23 @@ def config_main():
     cur = parse_ini_model(CFG["llama"])
     ggufs = scan_models(exts=(".gguf",))
 
-    # Exclude mmproj, mtp, draft, rerank, voice, asr files from main model selection
-    main_list = [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "draft", "rerank", "voice", "asr"))]
+    # Exclude mmproj, mtp, rerank, voice, asr files from main model selection
+    main_list = [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "rerank", "voice", "asr"))]
     # Show only mmproj files
     mmproj_list = [g for g in ggufs if "mmproj" in g[1].lower()]
-    # Show only mtp/draft files
-    mtp_list = [g for g in ggufs if "mtp" in g[1].lower() or "draft" in g[1].lower()]
-    # Show all gguf files for LoRA (no auto-exclusion)
-    lora_list = ggufs
+    # Show only mtp files
+    mtp_list = [g for g in ggufs if "mtp" in g[1].lower()]
+    # Exclude mmproj, mtp, rerank, voice, asr files for LoRA selection
+    lora_list = [g for g in ggufs if not any(k in g[1].lower() for k in ("mmproj", "mtp", "rerank", "voice", "asr"))]
 
     new_m = pick_item("1. Main Reasoning Model (.gguf)", main_list)
     new_mm = pick_item("2. Vision Projector (mmproj, Optional)", mmproj_list, allow_none=True)
-    new_dr = pick_item("3. MTP Draft Model (Optional)", mtp_list, allow_none=True)
-    new_lora = pick_item("4. LoRA Adapter (.gguf, Optional - All Files)", lora_list, allow_none=True)
+    new_dr = pick_item("3. MTP Draft Model (mtp, Optional)", mtp_list, allow_none=True)
+    new_lora = pick_item("4. LoRA Adapter (Optional)", lora_list, allow_none=True)
 
     m_path = cur["model"] if new_m is None else new_m
     mm_path = cur["mmproj"] if new_mm is None else new_mm
-    dr_path = cur["draft"] if new_dr is None else new_dr
+    dr_path = cur["draft-mtp"] if new_dr is None else new_dr
     lora_path = cur["lora"] if new_lora is None else new_lora
     lora_scale = cur["lora_scale"] if new_lora is None else ""
 
@@ -322,7 +341,7 @@ def config_main():
     print(f"  Display Name : [{sugg_name}]")
     print(f"  model        : {m_path}")
     print(f"  mmproj       : {mm_path or '(None)'}")
-    print(f"  model-draft  : {dr_path or '(None)'}")
+    print(f"  draft-mtp    : {dr_path or '(None)'}")
     if lora_path:
         if lora_scale:
             print(f"  lora-scaled  : {lora_path}:{lora_scale}")
@@ -351,7 +370,11 @@ def config_main():
         else:
             kv += [("lora", lora_path)]
     kv += [("spec-type", "draft-mtp"), ("spec-draft-n-max", "3"), ("alias", "default"), ("load-on-startup", "true")]
-    update_ini_section(CFG["llama"], final_name, kv)
+    managed = {
+        "model", "mmproj", "mmproj-offload", "model-draft", "draft-mtp",
+        "lora", "lora-scaled", "spec-type", "spec-draft-n-max", "alias", "load-on-startup",
+    }
+    update_ini_section(CFG["llama"], final_name, kv, managed_keys=managed)
     print("[OK] Config updated.")
     apply_cluster([("llama", "llamacpp-rocm", "llamacpp-rocm-deploy")])
 
@@ -390,13 +413,13 @@ def config_tts():
     ca = parse_crispasr()
     audio_files = scan_models(exts=(".gguf", ".onnx"))
 
-    # Exclude mmproj, mtp, draft, rerank from TTS selection
-    tts_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))]
+    # Exclude mmproj, mtp, rerank from TTS selection
+    tts_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "rerank"))]
     new_f = pick_item("6. TTS Model File (.gguf, .onnx)", tts_list)
 
     tts_dir = os.path.dirname(new_f) if new_f else ca["tts_dir"]
     tts_file = os.path.basename(new_f) if new_f else ca["tts_file"]
-    tts_id = os.path.basename(tts_dir).replace("__", "/") if new_f else ca["tts_id"]
+    tts_id = os.path.relpath(new_f, MODELS_DIR).split(os.sep)[0].replace("__", "/") if new_f else ca["tts_id"]
     default_eng = tts_id if new_f else (ca["tts_eng"] or tts_id)
 
     print("\n--- Suggested Config [6] TTS ---")
@@ -426,13 +449,13 @@ def config_stt():
     ca = parse_crispasr()
     audio_files = scan_models(exts=(".gguf", ".onnx"))
 
-    # Exclude mmproj, mtp, draft, rerank from STT selection
-    stt_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "draft", "rerank"))]
+    # Exclude mmproj, mtp, rerank from STT selection
+    stt_list = [f for f in audio_files if not any(k in f[1].lower() for k in ("mmproj", "mtp", "rerank"))]
     new_f = pick_item("7. STT Model File (.gguf, .onnx)", stt_list)
 
     stt_dir = os.path.dirname(new_f) if new_f else ca["stt_dir"]
     stt_file = os.path.basename(new_f) if new_f else ca["stt_file"]
-    stt_id = os.path.basename(stt_dir).replace("__", "/") if new_f else ca["stt_id"]
+    stt_id = os.path.relpath(new_f, MODELS_DIR).split(os.sep)[0].replace("__", "/") if new_f else ca["stt_id"]
     default_eng = stt_id if new_f else (ca["stt_eng"] or stt_id)
 
     print("\n--- Suggested Config [7] STT ---")
@@ -473,8 +496,12 @@ def test_all():
         ("LiteLLM Health", "http://litellm-svc.litellm.svc:4000/health/liveliness"),
         ("CrispASR Health", "http://crispasr-svc.crispasr.svc:8000/health"),
     ]
-    for label, url in probes:
-        ok, out = run_cmd(["kubectl", "run", "--rm", "-i", "--restart=Never", "probe-tmp", "--image=curlimages/curl:8.5.0", "--", "-fsS", "-m", "5", url], timeout=20)
+    for i, (label, url) in enumerate(probes, 1):
+        pod_name = f"probe-tmp-{os.getpid()}-{i}"
+        ok, out = run_cmd([
+            "kubectl", "run", "--rm", "-i", "--restart=Never", pod_name,
+            "--image=curlimages/curl:8.5.0", "--", "-fsS", "-m", "5", url
+        ], timeout=20)
         print(f"  - {label:16s}: [{'OK' if ok else 'FAIL'}] {out[:100]}")
     input("\nPress Enter to return...")
 

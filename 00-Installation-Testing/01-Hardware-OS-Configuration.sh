@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ================================================================================
 #  [1] Hardware & OS Configuration
-#  WSL2 Ubuntu 24.04, /etc/wsl.conf, Windows .wslconfig, Base Utilities
+#  WSL2 Ubuntu 24.04, /etc/wsl.conf, Base Utilities
 #
 #  Usage: ./01-Hardware-OS-Configuration.sh [-test|-delete]
 #         (No arguments: Install if new, or Re-apply & Restart if already installed)
@@ -10,89 +10,96 @@ set -e
 
 fail_exit() { echo -e "$1"; exit 1; }
 
-find_wslconfig() {
-  if [ -f "./.wslconfig" ]; then
-    echo "./.wslconfig"
-    return 0
-  fi
-  if [ -f "$HOME/.wslconfig" ]; then
-    echo "$HOME/.wslconfig"
-    return 0
-  fi
-  if command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
-    local win_home
-    win_home=$(cmd.exe /c "echo %USERPROFILE%" 2>/dev/null | tr -d '\r\n')
-    if [ -n "$win_home" ]; then
-      local wsl_cfg
-      wsl_cfg="$(wslpath "$win_home")/.wslconfig"
-      if [ -f "$wsl_cfg" ]; then
-        echo "$wsl_cfg"
-        return 0
-      fi
-    fi
-  fi
-  return 1
-}
+# Ensure /etc/wsl.conf has a [boot] section containing required settings.
+# Existing sections (e.g. [user]) and other keys are preserved untouched.
+ensure_wsl_conf() {
+  local conf="/etc/wsl.conf"
+  local has_boot=0 has_systemd=0 has_cmd=0
 
-check_wslconfig() {
-  local mode="${1:-quiet}"
-  local cfg
-  if ! cfg=$(find_wslconfig); then
-    [ "$mode" = "verbose" ] && echo "[FAIL] .wslconfig not found (checked ./.wslconfig, ~/.wslconfig, and Windows %USERPROFILE%\\.wslconfig)"
-    return 1
+  if [ -f "$conf" ]; then
+    eval "$(awk '
+      /^[[:space:]]*\[boot\][[:space:]]*$/ { in_boot=1; has_boot=1; next }
+      /^[[:space:]]*\[.*\][[:space:]]*$/    { in_boot=0; next }
+      in_boot && /^[[:space:]]*systemd[[:space:]]*=[[:space:]]*true([[:space:]]|$)/ { has_systemd=1 }
+      in_boot && /^[[:space:]]*command[[:space:]]*=.*mount --make-rshared \//        { has_cmd=1 }
+      END { printf "has_boot=%d has_systemd=%d has_cmd=%d\n", has_boot+0, has_systemd+0, has_cmd+0 }
+    ' "$conf")"
   fi
 
-  [ "$mode" = "verbose" ] && echo "[OK] .wslconfig found at: $cfg"
+  if [ "$has_boot" -eq 0 ]; then
+    # Append [boot] section with both required lines (or create file if missing)
+    {
+      [ -s "$conf" ] && echo ""
+      echo "[boot]"
+      echo "systemd=true"
+      echo 'command = "mount --make-rshared /"'
+    } | sudo tee -a "$conf" >/dev/null
+  elif [ "$has_systemd" -eq 0 ] || [ "$has_cmd" -eq 0 ]; then
+    # Insert missing line(s) at the bottom of the existing [boot] section
+    local tmp
+    tmp=$(mktemp)
+    awk -v add_sys="$((1 - has_systemd))" -v add_cmd="$((1 - has_cmd))" '
+      function flush_missing() {
+        if (add_sys) print "systemd=true"
+        if (add_cmd) print "command = \"mount --make-rshared /\""
+        flushed = 1
+      }
+      function flush_blanks() {
+        for (i = 1; i <= blank_count; i++) print ""
+        blank_count = 0
+      }
+      /^[[:space:]]*\[boot\][[:space:]]*$/ {
+        in_boot = 1
+        print
+        next
+      }
+      /^[[:space:]]*\[.*\][[:space:]]*$/ {
+        if (in_boot && !flushed) {
+          flush_missing()
+          flush_blanks()
+        }
+        in_boot = 0
+        print
+        next
+      }
+      {
+        if (in_boot) {
+          if (/^[[:space:]]*$/) {
+            blank_count++
+          } else {
+            flush_blanks()
+            print
+          }
+        } else {
+          print
+        }
+      }
+      END {
+        if (in_boot && !flushed) {
+          flush_missing()
+        }
+        flush_blanks()
+      }
+    ' "$conf" > "$tmp"
+    sudo cp "$tmp" "$conf"
+    rm -f "$tmp"
+  fi
 
-  # Critical .wslconfig keys required by [2]-[21]:
-  # - swap=0                     : Required by K3s/Kubernetes & prevents LLM/ROCm swap thrashing
-  # - autoMemoryReclaim=disabled : Required by ROCm/llama.cpp/CrispASR to prevent VRAM/RAM reclamation
-  # - networkingMode=mirrored    : Required by Ingress-Nginx hostNetwork, Tailscale & local sslip.io routing
-  # - dnsTunneling=true          : Required for reliable DNS resolution in mirrored mode (ESO, CF Tunnel, SearXNG)
-  local required_keys=(
-    "swap=0"
-    "autoMemoryReclaim=disabled"
-    "networkingMode=mirrored"
-    "dnsTunneling=true"
-  )
-
-  local missing=0
-  local clean_cfg
-  clean_cfg=$(tr -d '\r' < "$cfg")
-
-  for kv in "${required_keys[@]}"; do
-    local key="${kv%%=*}"
-    local val="${kv#*=}"
-    if echo "$clean_cfg" | grep -qiE "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*${val}[[:space:]]*$"; then
-      [ "$mode" = "verbose" ] && echo "[OK] .wslconfig contains ${kv}"
-    else
-      [ "$mode" = "verbose" ] && echo "[FAIL] .wslconfig missing critical setting: ${kv}"
-      missing=1
-    fi
-  done
-
-  return "$missing"
+  sudo chmod 644 "$conf"
 }
 
 do_install() {
-  local DIR="$HOME/01-Hardware-OS-Configuration"
   local already_installed=0
 
   if [ -f "/etc/wsl.conf" ] && [ -f "/etc/sysctl.d/99-inotify.conf" ] && \
      command -v curl >/dev/null 2>&1 && command -v wget >/dev/null 2>&1 && \
      command -v jq >/dev/null 2>&1 && command -v git >/dev/null 2>&1 && \
-     command -v ssh >/dev/null 2>&1 && check_wslconfig quiet; then
+     command -v ssh >/dev/null 2>&1; then
     already_installed=1
   fi
 
-  if ! check_wslconfig quiet; then
-    echo "[WARN] .wslconfig is missing or incomplete. Required settings for [2]-[21]:"
-    echo "       swap=0, autoMemoryReclaim=disabled, networkingMode=mirrored, dnsTunneling=true"
-  fi
-
-  echo "=== Applying /etc/wsl.conf ==="
-  sudo cp "$DIR/wsl.conf" /etc/wsl.conf
-  sudo chmod 644 /etc/wsl.conf
+  echo "=== Configuring /etc/wsl.conf ==="
+  ensure_wsl_conf
 
   if [ "$already_installed" -eq 0 ]; then
     echo "=== Installing base utilities ==="
@@ -117,16 +124,27 @@ do_install() {
 }
 
 do_test() {
-  if ! check_wslconfig verbose; then
-    fail_exit "[FAIL] .wslconfig critical settings check failed"
-  fi
-
   if [ -f "/etc/wsl.conf" ]; then
     echo "[OK] /etc/wsl.conf exists"
-    if grep -q "mount --make-rshared" /etc/wsl.conf; then
-      echo "[OK] /etc/wsl.conf contains rshared mount command"
+    local has_systemd=0 has_cmd=0
+    eval "$(awk '
+      /^[[:space:]]*\[boot\][[:space:]]*$/ { in_boot=1; next }
+      /^[[:space:]]*\[.*\][[:space:]]*$/    { in_boot=0; next }
+      in_boot && /^[[:space:]]*systemd[[:space:]]*=[[:space:]]*true([[:space:]]|$)/ { has_systemd=1 }
+      in_boot && /^[[:space:]]*command[[:space:]]*=.*mount --make-rshared \//        { has_cmd=1 }
+      END { printf "has_systemd=%d has_cmd=%d\n", has_systemd+0, has_cmd+0 }
+    ' /etc/wsl.conf)"
+
+    if [ "$has_systemd" -eq 1 ]; then
+      echo "[OK] /etc/wsl.conf [boot] contains systemd=true"
     else
-      fail_exit "[FAIL] /etc/wsl.conf missing rshared mount command"
+      fail_exit "[FAIL] /etc/wsl.conf [boot] missing systemd=true"
+    fi
+
+    if [ "$has_cmd" -eq 1 ]; then
+      echo "[OK] /etc/wsl.conf [boot] contains rshared mount command"
+    else
+      fail_exit "[FAIL] /etc/wsl.conf [boot] missing rshared mount command"
     fi
   else
     fail_exit "[FAIL] /etc/wsl.conf not found"
