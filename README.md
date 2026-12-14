@@ -1766,7 +1766,10 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
              - `remove_range(left: int, right: int) -> None`
              - `query_range(left: int, right: int) -> bool` (True iff EVERY real number in `[left, right)` is tracked).
              Handle adjacent merges, partial splits, empty ranges, and 5000 ops efficiently. Output ONLY ```python ... ```.
-     <b>Retry Hint:</b> Maintain a sorted list of disjoint intervals using bisect, and do not include any test code or assert statements.
+     Retry Hint: Store intervals as a sorted list of `(start, end)` tuples (avoid flat alternating lists to prevent index-parity bugs).
+                 In `add_range(left, right)`, merge all intervals overlapping or touching `[left, right)` (`iv_end >= left and iv_start <= right`, so `[10,14)` and `[14,16)` merge).
+                 In `query_range(left, right)`, binary-search the rightmost interval with `start <= left` and verify `iv_start <= left and right <= iv_end`.
+                 Output ONLY the `RangeModule` class with NO test code or `assert` statements.
 
  <b>[2] DeepSWE v1.1
      Task:</b> Implement strict O(1) LFUCache(capacity) with LRU tie-breaking & capacity==0 handling.

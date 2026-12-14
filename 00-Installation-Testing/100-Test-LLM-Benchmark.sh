@@ -601,7 +601,8 @@ def grade_python_exec(code_text, test_harness, forbidden_regex=None):
         if p.returncode == 0:
             return True, ""
         err = (p.stderr or p.stdout or "").strip().splitlines()
-        return False, err[-1] if err else f"Python exited with code {p.returncode}"
+        detail = " | ".join(line.strip() for line in err[-2:])
+        return False, detail if detail else f"Python exited with code {p.returncode}"
     except subprocess.TimeoutExpired:
         return False, "Python execution timed out (12s)"
     except Exception as e:
@@ -703,7 +704,12 @@ BENCHMARKS = [
             "- `query_range(left: int, right: int) -> bool` (True iff EVERY real number in `[left, right)` is tracked).\n"
             "Handle adjacent merges, partial splits, empty ranges, and 5000 ops efficiently. Output ONLY ```python ... ```."
         ),
-        "hint": "Maintain a sorted list of disjoint intervals using bisect, and do not include any test code or assert statements.",
+        "hint": (
+            "Store intervals as a sorted list of `(start, end)` tuples (avoid flat alternating lists to prevent index-parity bugs). "
+            "In `add_range(left, right)`, merge all intervals overlapping or touching `[left, right)` (`iv_end >= left and iv_start <= right`, so `[10,14)` and `[14,16)` merge). "
+            "In `query_range(left, right)`, binary-search the rightmost interval with `start <= left` and verify `iv_start <= left and right <= iv_end`. "
+            "Output ONLY the `RangeModule` class with NO test code or `assert` statements."
+        ),
         "grader": lambda ans: grade_python_exec(
             ans,
             "rm = RangeModule()\n"
@@ -1224,7 +1230,7 @@ def run_suite(loaded_id, selected_cases, label):
                 mtp_acc.append(da / dn * 100.0)
 
             status = "PASS" if ok else "FAIL"
-            retry_note = " (Passed with Hint)" if retried else ""
+            retry_note = " (Passed with Hint)" if (retried and ok) else (" (Failed after Hint)" if retried else "")
             label_col = f"[{tag}] {case['bench']}"
             print(
                 f" {id_str:>4} {label_col:<26} | {status:<4} | "
