@@ -2,9 +2,10 @@
 memory=32GB
 processors=24
 swap=0
-
-[experimental]
-autoMemoryReclaim=disabled
-sparseVhd=true
 networkingMode=mirrored
 dnsTunneling=true
+
+[experimental]
+hostAddressLoopback=true
+autoMemoryReclaim=disabled
+sparseVhd=true
