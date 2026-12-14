@@ -7,7 +7,7 @@
  ╚════╝╚═╝╚═════╝ ╚════╝    ╚═╝╚═════╝ ╚════╝  ╚════╝     ╚═════╝╚═════╝╚═╝     ╚═╝ ╚════╝ ╚═╝     ╚═════╝
 <i>Author: Suen Ming Kung</i>
 <b>CISC 4900 Project: Cloud-Native Scalable AI Infrastructure</b>
-<b>An Enterprise-Grade Sovereign LLMOps, Zero-Trust GitOps, Distributed Inference On Heterogeneous Architecture (AMD ROCm/CUDA)</b>
+<b>An Enterprise-Grade Sovereign LLMOps, Zero-Trust GitOps, Distributed Inference On Heterogeneous Architecture</b>
 </pre>
 
 <p align="center">
@@ -1766,7 +1766,7 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
              - `remove_range(left: int, right: int) -> None`
              - `query_range(left: int, right: int) -> bool` (True iff EVERY real number in `[left, right)` is tracked).
              Handle adjacent merges, partial splits, empty ranges, and 5000 ops efficiently. Output ONLY ```python ... ```.
-     Retry Hint: Store intervals as a sorted list of `(start, end)` tuples (avoid flat alternating lists to prevent index-parity bugs).
+     <b>Retry Hint:</b> Store intervals as a sorted list of `(start, end)` tuples (avoid flat alternating lists to prevent index-parity bugs).
                  In `add_range(left, right)`, merge all intervals overlapping or touching `[left, right)` (`iv_end >= left and iv_start <= right`, so `[10,14)` and `[14,16)` merge).
                  In `query_range(left, right)`, binary-search the rightmost interval with `start <= left` and verify `iv_start <= left and right <= iv_end`.
                  Output ONLY the `RangeModule` class with NO test code or `assert` statements.
