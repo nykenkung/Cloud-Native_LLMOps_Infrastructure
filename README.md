@@ -1756,140 +1756,136 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
   * Produces a final 5-category scorecard comparing local pass rates directly against the official `Qwen4-35B-A3B` reference matrix, alongside total prompt/generated token usage, average decode throughput (`tok/s`), average prefill latency (`ms`), and average Native MTP draft acceptance rate (`%`).
 
 **Complete 30-Benchmark Catalog & Automatic Retry-with-Hint Matrix:**
-```text
-[1-8] Coding Agent (Graded via Live Python / POSIX awk Subprocess Execution):
+<pre>
+<b>[1-8] Coding Agent (Graded via Live Python / POSIX awk Subprocess Execution):
 
  [1] SWE-bench Pro
-     Task: Implement RangeModule tracking half-open [left, right) intervals (add/remove/query).
-     Retry Hint (Custom): Maintain a sorted list of disjoint intervals using bisect, and do not include any test code or assert statements.
+     Task:</b> Implement RangeModule tracking half-open [left, right) intervals (add/remove/query).
+     <b>Retry Hint (Custom):</b> Maintain a sorted list of disjoint intervals using bisect, and do not include any test code or assert statements.
 
- [2] DeepSWE v1.1
-     Task: Implement strict O(1) LFUCache(capacity) with LRU tie-breaking & capacity==0 handling.
-     Retry Hint (Custom): Use defaultdict(OrderedDict) for frequency buckets, and always increment min_freq when the min_freq bucket becomes empty.
+ <b>[2] DeepSWE v1.1
+     Task:</b> Implement strict O(1) LFUCache(capacity) with LRU tie-breaking & capacity==0 handling.
+     <b>Retry Hint (Custom):</b> Use defaultdict(OrderedDict) for frequency buckets, and always increment min_freq when the min_freq bucket becomes empty.
 
- [3] Terminal-Bench 2.1'
-     Task: Portable POSIX awk one-liner (no gawk/system/getline/pipes) finding highest avg 5xx latency endpoint formatted to 1 decimal place (/v1/embed 455.0).
-     Retry Hint (Dynamic): Previous attempt failed (<awk exit/stdout mismatch>). Carefully fix the issue and verify edge cases.
+ <b>[3] Terminal-Bench 2.1
+     Task:</b> Portable POSIX awk one-liner (no gawk/system/getline/pipes) finding highest avg 5xx latency endpoint formatted to 1 decimal place (/v1/embed 455.0).
+     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<awk exit/stdout mismatch>). Carefully fix the issue and verify edge cases.
 
- [4] SWE-bench Multiling
-     Task: From-scratch RFC 3629 UTF-8 byte validator is_valid_utf8(bytes) rejecting overlong, surrogate, >U+10FFFF, and truncated bytes (forbids .decode/codecs/str encoding).
-     Retry Hint (Dynamic): Previous attempt failed (<assertion/forbidden API error>). Carefully fix the issue and verify edge cases.
+ <b>[4] SWE-bench Multiling
+     Task:</b> From-scratch RFC 3629 UTF-8 byte validator is_valid_utf8(bytes) rejecting overlong, surrogate, >U+10FFFF, and truncated bytes (forbids .decode/codecs/str encoding).
+     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion/forbidden API error>). Carefully fix the issue and verify edge cases.
 
- [5] FrontierCode-AA
-     Task: 2D grid Bitmask BFS shortest_path_all_keys(grid) for keys a-f and locks A-F.
-     Retry Hint (Dynamic): Previous attempt failed (<assertion error>). Carefully fix the issue and verify edge cases.
+ <b>[5] FrontierCode-AA
+     Task:</b> 2D grid Bitmask BFS shortest_path_all_keys(grid) for keys a-f and locks A-F.
+     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion error>). Carefully fix the issue and verify edge cases.
 
- [6] Claw-Eval (Avg)
-     Task: From-scratch recursive-descent parse_json(s) (no json/eval/ast) raising ValueError on trailing commas, leading zeros (01), or trailing garbage.
-     Retry Hint (Custom): Use a simple index-pointer recursive descent parser class. Keep reasoning brief and output the complete Python function directly.
+ <b>[6] Claw-Eval (Avg)
+     Task:</b> From-scratch recursive-descent parse_json(s) (no json/eval/ast) raising ValueError on trailing commas, leading zeros (01), or trailing garbage.
+     <b>Retry Hint (Custom):</b> Use a simple index-pointer recursive descent parser class. Keep reasoning brief and output the complete Python function directly.
 
- [7] QwenClawBench
-     Task: 5-field Cron next-run calculator next_cron(expr, start) handling leap years (2024 vs 2100) and standard cron OR semantics when both dom and dow are restricted.
-     Retry Hint (Dynamic): Previous attempt failed (<assertion error>). Carefully fix the issue and verify edge cases.
+ <b>[7] QwenClawBench
+     Task:</b> 5-field Cron next-run calculator next_cron(expr, start) handling leap years (2024 vs 2100) and standard cron OR semantics when both dom and dow are restricted.
+     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion error>). Carefully fix the issue and verify edge cases.
 
- [8] NL2Repo
-     Task: O(log n) RangeBIT(n) supporting inclusive range_add & range_sum (n=100k, 20k ops).
-     Retry Hint (Custom): Use two 1-indexed Fenwick trees of size n + 2 (or guard i <= n) to avoid IndexError when updating r + 2.
+ <b>[8] NL2Repo
+     Task:</b> O(log n) RangeBIT(n) supporting inclusive range_add & range_sum (n=100k, 20k ops).
+     <b>Retry Hint (Custom):</b> Use two 1-indexed Fenwick trees of size n + 2 (or guard i <= n) to avoid IndexError when updating r + 2.
 
-========================================================================================================================
-[9-14] General & Tool Agent (Graded via Strict JSON Schema / Exact Answer Validators):
+<b>[9-14] General & Tool Agent (Graded via Strict JSON Schema / Exact Answer Validators):
 
  [9] Tau2-Bench
-     Task: Order 4 K8s PVC deletion tools under 3 dependency policies (JSON steps array).
-     Retry Hint (Dynamic): Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
+     Task:</b> Order 4 K8s PVC deletion tools under 3 dependency policies (JSON steps array).
+     <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
 
- [10] VITA-Bench
-      Task: Detect startup dependency cycle ([auth,postgres,vault]) & ready nodes (JSON).
-      Retry Hint (Dynamic): Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
+ <b>[10] VITA-Bench
+      Task:</b> Detect startup dependency cycle ([auth,postgres,vault]) & ready nodes (JSON).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
 
- [11] DeepPlanning
-      Task: 4-Core non-preemptive RCPSP scheduling minimum makespan (ANSWER: 12).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '12'>). Carefully fix & verify.
+ <b>[11] DeepPlanning
+      Task:</b> 4-Core non-preemptive RCPSP scheduling minimum makespan (ANSWER: 12).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '12'>). Carefully fix & verify.
 
- [12] MCPMark
-      Task: Build JSON-RPC 2.0 batch array of 2 MCP tools/call objects avoiding deprecated kv_put.
-      Retry Hint (Dynamic): Previous attempt failed (<JSON schema mismatch>). Carefully fix.
+ <b>[12] MCPMark
+      Task:</b> Build JSON-RPC 2.0 batch array of 2 MCP tools/call objects avoiding deprecated kv_put.
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON schema mismatch>). Carefully fix.
 
- [13] APEX-Agents v1.1
-      Task: Multi-hop K8s config audit identifying all failing defect codes (JSON defects array).
-      Retry Hint (Custom): Include both root-cause misconfigurations AND any secondary runtime blocks triggered by them (e.g., misconfigured port -> NetworkPolicy).
+ <b>[13] APEX-Agents v1.1
+      Task: </b>Multi-hop K8s config audit identifying all failing defect codes (JSON defects array).
+      <b>Retry Hint (Custom):</b> Include both root-cause misconfigurations AND any secondary runtime blocks triggered by them (e.g., misconfigured port -> NetworkPolicy).
 
- [14] WideSearch
-      Task: Reconcile latest config across 4 temporal logs with unit conversion & rollback (JSON).
-      Retry Hint (Dynamic): Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
+ <b>[14] WideSearch
+      Task:</b> Reconcile latest config across 4 temporal logs with unit conversion & rollback (JSON).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<JSON mismatch>). Carefully fix & verify.
 
-========================================================================================================================
-[15-18] Knowledge & Architecture (Exact Mathematical & Systems Reasoning):
+<b>[15-18] Knowledge & Architecture (Exact Mathematical & Systems Reasoning):
 
  [15] MMLU-Pro
-      Task: Exact GQA KV Cache MiB (131,072 ctx, 48 layers, n_kv_heads=4, head_dim=128, FP16 -> 12288).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '12288'>). Carefully fix & verify.
+      Task:</b> Exact GQA KV Cache MiB (131,072 ctx, 48 layers, n_kv_heads=4, head_dim=128, FP16 -> 12288).
+      <b>Retry Hint (Dynamic)</b>: Previous attempt failed (<expected '12288'>). Carefully fix & verify.
 
- [16] MMLU-Redux
-      Task: Raft paper Figure 8 safety corner case on committing prior-term entries (ANSWER: B).
-      Retry Hint (Dynamic): Previous attempt failed (<expected 'B'>). Carefully fix & verify.
+ <b>[16] MMLU-Redux
+      Task:</b> Raft paper Figure 8 safety corner case on committing prior-term entries (ANSWER: B).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected 'B'>). Carefully fix & verify.
 
- [17] SuperGPQA
-      Task: Two-qubit pure state reduced density matrix purity Tr(rho_A^2) (ANSWER: 41/50).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '41/50'>). Carefully fix & verify.
+ <b>[17] SuperGPQA
+      Task:</b> Two-qubit pure state reduced density matrix purity Tr(rho_A^2) (ANSWER: 41/50).
+      <b>Retry Hint (Dynamic)</b>: Previous attempt failed (<expected '41/50'>). Carefully fix & verify.
 
- [18] Qwen4-Arch QA
-      Task: MTP speculative decoding expected tokens/step for K=3, alpha=0.6 (ANSWER: 2.176).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '2.176'>). Carefully fix & verify.
+ <b>[18] Qwen4-Arch QA
+      Task:</b> MTP speculative decoding expected tokens/step for K=3, alpha=0.6 (ANSWER: 2.176).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '2.176'>). Carefully fix & verify.
 
-========================================================================================================================
-[19-24] STEM & Reasoning (Competition Math, Physics & Digit DP):
+<b>[19-24] STEM & Reasoning (Competition Math, Physics & Digit DP):
 
  [19] GPQA-Diamond
-      Task: Relativistic inelastic head-on collision composite rest mass M^2/m^2 (ANSWER: 21).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '21'>). Carefully fix & verify.
+      Task:</b> Relativistic inelastic head-on collision composite rest mass M^2/m^2 (ANSWER: 21).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '21'>). Carefully fix & verify.
 
- [20] HLE
-      Task: Wheel graph W_6 proper vertex colorings with k=4 labeled colors (ANSWER: 120).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '120'>). Carefully fix & verify.
+ <b>[20] HLE
+      Task:</b> Wheel graph W_6 proper vertex colorings with k=4 labeled colors (ANSWER: 120).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '120'>). Carefully fix & verify.
 
- [21] LiveCodeBench v6
-      Task: Digit DP count_valid_numbers(L, R, m) up to 10^15 (no adjacent identical digits, digit sum divisible by m) verified via live Python execution.
-      Retry Hint (Dynamic): Previous attempt failed (<assertion/timeout>). Carefully fix & verify.
+ <b>[21] LiveCodeBench v6
+      Task:</b> Digit DP count_valid_numbers(L, R, m) up to 10^15 (no adjacent identical digits, digit sum divisible by m) verified via live Python execution.
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<assertion/timeout>). Carefully fix & verify.
 
- [22] HMMT Feb 26
-      Task: Last three digits of power tower 7^(7^7) mod 1000 (ANSWER: 343).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '343'>). Carefully fix & verify.
+ <b>[22] HMMT Feb 26
+      Task:</b> Last three digits of power tower 7^(7^7) mod 1000 (ANSWER: 343).
+      <b>Retry Hint (Dynamic)</b>: Previous attempt failed (<expected '343'>). Carefully fix & verify.
 
- [23] IMOAnswerBench
-      Task: Degree-2026 Lagrange polynomial P(k)=k/(k+1) -> compute 2028*P(2027) (ANSWER: 2026).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '2026'>). Carefully fix & verify.
+ <b>[23] IMOAnswerBench
+      Task:</b> Degree-2026 Lagrange polynomial P(k)=k/(k+1) -> compute 2028*P(2027) (ANSWER: 2026).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '2026'>). Carefully fix & verify.
 
- [24] AIME26
-      Task: Count ordered positive integer triples (a,b,c) matching 3 pairwise LCMs (ANSWER: 75).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '75'>). Carefully fix & verify.
+ <b>[24] AIME26
+      Task:</b> Count ordered positive integer triples (a,b,c) matching 3 pairwise LCMs (ANSWER: 75).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '75'>). Carefully fix & verify.
 
-========================================================================================================================
-[25-30] Multimodal Vision (mmproj) (Pure-Python Synthetic PNG Generation & Base64 Vision API):
+<b>[25-30] Multimodal Vision (mmproj) (Pure-Python Synthetic PNG Generation & Base64 Vision API):
 
  [25] RealWorldQA
-      Task: Read 256x256 synthetic analog clock (short black hour, long red minute -> 04:40).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '04:40'>). Carefully fix & verify.
+      Task:</b> Read 256x256 synthetic analog clock (short black hour, long red minute -> 04:40).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '04:40'>). Carefully fix & verify.
 
- [26] ERQA
-      Task: Shortest orthogonal BFS steps from GREEN(0,0) to RED(4,4) in 5x5 maze PNG (ANSWER: 12).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '12'>). Carefully fix & verify.
+ <b>[26] ERQA
+      Task:</b> Shortest orthogonal BFS steps from GREEN(0,0) to RED(4,4) in 5x5 maze PNG (ANSWER: 12).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '12'>). Carefully fix & verify.
 
- [27] ChartoGraphy
-      Task: Read 4-bar chart PNG (A=30,B=80,C=50,D=90) and compute top2 - bottom2 (ANSWER: 90).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '90'>). Carefully fix & verify.
+ <b>[27] ChartoGraphy
+      Task:</b> Read 4-bar chart PNG (A=30,B=80,C=50,D=90) and compute top2 - bottom2 (ANSWER: 90).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '90'>). Carefully fix & verify.
 
- [28] MMMU-Pro Vision
-      Task: Count shapes in 4x4 grid PNG that are BOTH Blue AND Triangles (ANSWER: 3).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '3'>). Carefully fix & verify.
+ <b>[28] MMMU-Pro Vision
+      Task:</b> Count shapes in 4x4 grid PNG that are BOTH Blue AND Triangles (ANSWER: 3).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '3'>). Carefully fix & verify.
 
- [29] DocVQA-Visual
-      Task: OCR 5x7 bitmap receipt PNG (ITEM A: 147, ITEM B: 285, DISC: -64 -> net 368).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '368'>). Carefully fix & verify.
+ <b>[29] DocVQA-Visual
+      Task:</b> OCR 5x7 bitmap receipt PNG (ITEM A: 147, ITEM B: 285, DISC: -64 -> net 368).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '368'>). Carefully fix & verify.
 
- [30] MathVista-Visual
-      Task: Read 3 red vertices (1,1),(7,2),(3,7) on 0..8 grid PNG & compute area (ANSWER: 17).
-      Retry Hint (Dynamic): Previous attempt failed (<expected '17'>). Carefully fix & verify.
+ <b>[30] MathVista-Visual
+      Task:</b> Read 3 red vertices (1,1),(7,2),(3,7) on 0..8 grid PNG & compute area (ANSWER: 17).
+      <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '17'>). Carefully fix & verify.
 ```
 
 **Run Diagnostic Command:**
