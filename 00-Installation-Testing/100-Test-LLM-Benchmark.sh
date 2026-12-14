@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ========================================================================================
-#  [100] Swift-Qwen4-35B-A3B (Default + mmproj + MTP) 30-Test EXTREME Benchmark Suite
+#  [100] LLM 30-Test Benchmark Suite
 #  Target  : Direct llama.cpp-rocm (alias: default)
 #  Baseline: Qwen/Qwen4-35B-A3B Official 30-Benchmark Matrix
 # ========================================================================================
@@ -1224,10 +1224,10 @@ def run_suite(loaded_id, selected_cases, label):
                 mtp_acc.append(da / dn * 100.0)
 
             status = "PASS" if ok else "FAIL"
-            retry_note = " (Hint)" if retried else ""
+            retry_note = " (Passed with Hint)" if retried else ""
             label_col = f"[{tag}] {case['bench']}"
             print(
-                f" {id_str:>4} {label_col:<28} | {status:<4} | "
+                f" {id_str:>4} {label_col:<26} | {status:<4} | "
                 f"{gen_tok:4d} tokens | {pps:6.1f} tok/s | Qwen4-35B-A3B Benchmark: {case['q4_ref']:>4}%{retry_note}",
                 flush=True,
             )
@@ -1241,7 +1241,7 @@ def run_suite(loaded_id, selected_cases, label):
     print("")
     print("-" * WIDTH)
     print(f" Benchmark Complete. Score Summary of {loaded_id} (default + mmproj + MTP):")
-    print(f" {'Category':<24} | {'Local Result':<16} | {'Gen Tokens':<12} | {'Qwen4-35B-A3B Ref':<18} | {'Status'}")
+    print(f" {'Category':<24} | {'Local Result':<16} | {'Gen Tokens':<12} | {'Qwen4-35B-A3B Benchmark':<18} | {'Status'}")
     print("-" * WIDTH)
 
     tot_pass = tot_cases = 0
@@ -1278,7 +1278,7 @@ def run_suite(loaded_id, selected_cases, label):
 def print_menu(loaded_id):
     print("")
     print("=" * WIDTH)
-    print(f" [100] Swift-Qwen4-35B-A3B Benchmark Suite (30 Hard Tests: Text + Vision mmproj + MTP)")
+    print(f" [100] LMM Benchmark Suite (30 Hard Tests: Text + Vision mmproj + MTP)")
     print(f" Active Endpoint: {LLAMA_BASE} | Loaded Model: {loaded_id} (alias: {MODEL_ALIAS})")
     print(f" Matrix Baseline: Official Qwen4-35B-A3B Benchmark")
     print("=" * WIDTH)
