@@ -1886,7 +1886,7 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
  <b>[30] MathVista-Visual
       Task:</b> Read 3 red vertices (1,1),(7,2),(3,7) on 0..8 grid PNG & compute area (ANSWER: 17).
       <b>Retry Hint (Dynamic):</b> Previous attempt failed (<expected '17'>). Carefully fix & verify.
-```
+</pre>
 
 **Run Diagnostic Command:**
 ```bash
