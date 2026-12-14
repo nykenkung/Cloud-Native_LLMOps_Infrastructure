@@ -1286,19 +1286,19 @@ Every module script (`01-*.sh` through `21-*.sh`) follows one clean 3-mode contr
 
 ---
 
-## 🛠️ Operations & Utilities Reference (`[90]`–`[99]`)
+## 🛠️ Operations & Utilities Reference ([`90`]–[`99`])
 
 | Utility | Purpose | Interactive / CLI Runtime Capabilities |
 | :--- | :--- | :--- |
-| **[90] `90-Cluster-Maintenance.sh`** | Categorized 22-Resource Kubernetes Cluster Audit | Inspects 5 categories interactively or via CLI args (`0`=All, `1`=Topology/NS/SC/CNPG/CRD, `2`=Deploy/STS/Job/CronJob/Pod, `3`=Service/Ingress/NetPol/Tailscale PG, `4`=CSS/ES/SA/Role/RoleBinding, `5`=CM/PVC/ServiceMonitor/ScaledObject). |
-| **[91] `91-Check-Resource-Capacity.sh`** | Cluster RAM, CPU & PVC Sizing Audit | Combines `kubectl top node/pod --sort-by=memory`, host `/proc/meminfo`, `kubectl get pvc -A`, and actual `du -sb` disk usage vs. provisioned capacity. |
-| **[92] `92-PostgreSQL-Valkey-CLI.sh`** | Database & Cache Interactive CLI | Launches `psql -U postgres -d open-webui-db` (`open-webui-postgres-rw`) with `\dx`/`\dt` cheat sheet or `valkey-cli` (`litellm/valkey-cache`) with `DBSIZE`/`SCAN`/`FLUSHALL` reference. |
-| **[93] `93-Open-WebUI-Backup-Recovery.sh`** | Open-WebUI Database Backup, Restore & Reset | `[1]` `pg_dump` to `~/OpenWebUI-Backup/<timestamp>.sql`; `[2]` scales `open-webui-deploy` to `0`, recreates `open-webui-db` with `pgvector`, restores chosen `.sql`, and scales back up; `[3]` clean factory reset. |
-| **[94] `94-Download-LLM.sh`** | Model Download & Cleanup Manager (`/opt/models`) | High-speed `aria2c -x 16 -s 16` + `huggingface-cli download` into `/opt/models/<owner>__<repo>/` with `HF_XET_HIGH_PERFORMANCE=1`; `[1]` downloads configured `MODELS`, `[2+]` selectively cleans up local model files. |
-| **[95] `95-Implement-LLM.sh`** | Cluster Model, LoRA Scale & Config Synchronizer | Scans `/opt/models`, enforces no-whitespace Model IDs (`_<quant>`), syncs ConfigMaps across `16-LLaMAcpp-ROCm` (including optional `lora` / `lora-scaled`), `17-RAG-Retrieval-Reranker`, `18-LiteLLM-Gateway`, `19-Open-WebUI`, and `21-CrispASR-Audio`, then runs `kubectl apply` + `rollout restart`. |
-| **[96] `96-LLM-Stream-Chat.sh`** | Interactive Streaming LLM Chat CLI | Auto-discovers LLaMAcpp Direct (`:8080`) & LiteLLM Gateway (`:4000`), streams `<think>`/`reasoning_content` separately from final answers, reports `TTFT`, `Prefill`, `Eval tok/s`, and `MTP %` telemetry, and supports `/model`, `/route`, `/think`, `/system`, `/tokens`, `/temp`, `/clear`, `/info`. |
-| **[97] `97-Audio-TTS-STT.sh`** | Interactive CrispASR TTS & STT Audio CLI | Auto-discovers CrispASR (`:8000`), LiteLLM (`:4000`), and LLaMAcpp (`:8080`); speaks typed text via Kokoro-ONNX and supports `/save`, `/stt` (`verbose_json`/`text`/`srt`/`vtt`), `/rec` (mic), `/roundtrip`, `/chat` (LLM->TTS), `/chatrec` (Mic->STT->LLM->TTS), `/voice`, `/speed`, `/format`. |
-| **[99] `99-Export-ESO-Secrets.sh`** | Consolidated ESO Secret Exporter | Collects all 30 ESO-managed keys across namespaces, prints JSON to stdout, and writes `~/My-CISC4900-ESO.json` (`chmod 600`) for upload to Google Cloud Secret Manager (`my-cisc4900-eso`). |
+| **[`90`] `90-Cluster-Maintenance.sh`** | Categorized 22-Resource Kubernetes Cluster Audit | Inspects 5 categories interactively or via CLI args (`0`=All, `1`=Topology/NS/SC/CNPG/CRD, `2`=Deploy/STS/Job/CronJob/Pod, `3`=Service/Ingress/NetPol/Tailscale PG, `4`=CSS/ES/SA/Role/RoleBinding, `5`=CM/PVC/ServiceMonitor/ScaledObject). |
+| **[`91`] `91-Check-Resource-Capacity.sh`** | Cluster RAM, CPU & PVC Sizing Audit | Combines `kubectl top node/pod --sort-by=memory`, host `/proc/meminfo`, `kubectl get pvc -A`, and actual `du -sb` disk usage vs. provisioned capacity. |
+| **[`92`] `92-PostgreSQL-Valkey-CLI.sh`** | Database & Cache Interactive CLI | Launches `psql -U postgres -d open-webui-db` (`open-webui-postgres-rw`) with `\dx`/`\dt` cheat sheet or `valkey-cli` (`litellm/valkey-cache`) with `DBSIZE`/`SCAN`/`FLUSHALL` reference. |
+| **[`93`] `93-Open-WebUI-Backup-Recovery.sh`** | Open-WebUI Database Backup, Restore & Reset | `[1]` `pg_dump` to `~/OpenWebUI-Backup/<timestamp>.sql`; `[2]` scales `open-webui-deploy` to `0`, recreates `open-webui-db` with `pgvector`, restores chosen `.sql`, and scales back up; `[3]` clean factory reset. |
+| **[`94`] `94-Download-LLM.sh`** | Model Download & Cleanup Manager (`/opt/models`) | High-speed `aria2c -x 16 -s 16` + `huggingface-cli download` into `/opt/models/<owner>__<repo>/` with `HF_XET_HIGH_PERFORMANCE=1`; `[1]` downloads configured `MODELS`, `[2+]` selectively cleans up local model files. |
+| **[`95`] `95-Implement-LLM.sh`** | Cluster Model, LoRA Scale & Config Synchronizer | Scans `/opt/models`, enforces no-whitespace Model IDs (`_<quant>`), syncs ConfigMaps across `16-LLaMAcpp-ROCm` (including optional `lora` / `lora-scaled`), `17-RAG-Retrieval-Reranker`, `18-LiteLLM-Gateway`, `19-Open-WebUI`, and `21-CrispASR-Audio`, then runs `kubectl apply` + `rollout restart`. |
+| **[`96`] `96-LLM-Stream-Chat.sh`** | Interactive Streaming LLM Chat CLI | Auto-discovers LLaMAcpp Direct (`:8080`) & LiteLLM Gateway (`:4000`), streams `<think>`/`reasoning_content` separately from final answers, reports `TTFT`, `Prefill`, `Eval tok/s`, and `MTP %` telemetry, and supports `/model`, `/route`, `/think`, `/system`, `/tokens`, `/temp`, `/clear`, `/info`. |
+| **[`97`] `97-Audio-TTS-STT.sh`** | Interactive CrispASR TTS & STT Audio CLI | Auto-discovers CrispASR (`:8000`), LiteLLM (`:4000`), and LLaMAcpp (`:8080`); speaks typed text via Kokoro-ONNX and supports `/save`, `/stt` (`verbose_json`/`text`/`srt`/`vtt`), `/rec` (mic), `/roundtrip`, `/chat` (LLM->TTS), `/chatrec` (Mic->STT->LLM->TTS), `/voice`, `/speed`, `/format`. |
+| **[`99`] `99-Export-ESO-Secrets.sh`** | Consolidated ESO Secret Exporter | Collects all 30 ESO-managed keys across namespaces, prints JSON to stdout, and writes `~/My-CISC4900-ESO.json` (`chmod 600`) for upload to Google Cloud Secret Manager (`my-cisc4900-eso`). |
 
 ---
 
@@ -1311,14 +1311,14 @@ $ ~/00-Installation-Testing/90-Cluster-Maintenance.sh
 ================================================================================
  [90] Kubernetes Cluster Interactive Maintenance Menu
 ================================================================================
- [0] Run ALL Categories (Full 22-Resource Cluster Audit)
- [1] Cluster Topology &amp; Definitions (Namespace, StorageClass, Cluster, CRD)
- [2] Compute Workloads &amp; Pods       (Deployment, StatefulSet, Job, CronJob, Pod)
- [3] Networking &amp; Edge Routing      (Service, Ingress, NetworkPolicy, ProxyGroup)
- [4] Security, Secrets &amp; RBAC       (ClusterSecretStore, ExternalSecret, SA, Role, RoleBinding)
- [5] Configs, Volumes &amp; Scaling     (ConfigMap, PVC, ServiceMonitor, ScaledObject)
+ <b>[0]</b> Run ALL Categories (Full 22-Resource Cluster Audit)
+ <b>[1]</b> Cluster Topology &amp; Definitions (Namespace, StorageClass, Cluster, CRD)
+ <b>[2]</b> Compute Workloads &amp; Pods       (Deployment, StatefulSet, Job, CronJob, Pod)
+ <b>[3]</b> Networking &amp; Edge Routing      (Service, Ingress, NetworkPolicy, ProxyGroup)
+ <b>[4]</b> Security, Secrets &amp; RBAC       (ClusterSecretStore, ExternalSecret, SA, Role, RoleBinding)
+ <b>[5]</b> Configs, Volumes &amp; Scaling     (ConfigMap, PVC, ServiceMonitor, ScaledObject)
 
-Select category (e.g. 0 or 1 2) [Blank to Quit]:
+<b>Select category (e.g. 0 or 1 2) [Blank to Quit]:</b>
 </pre>
 
 ---
@@ -1335,30 +1335,30 @@ $ ~/00-Installation-Testing/91-Check-Resource-Capacity.sh
 NAME      CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)
 porsche   5481m        22%      21663Mi         67%
 
-NAMESPACE          NAME                                                     CPU(cores)   MEMORY(bytes)
-llamacpp-rocm      llamacpp-rocm-deploy-57d48f47d8-6b4vv                    3896m        10881Mi
-llamacpp-rocm      llamacpp-reranker-deploy-69675d4fd7-nm9qr                1m           1041Mi
-crispasr           crispasr-deploy-595c7999df-lql5v                         3m           939Mi
-open-webui         open-webui-deploy-7465cb65d5-ksxm5                       7m           929Mi
-grafana            prometheus-lgtm-prometheus-kube-prome-prometheus-0       14m          853Mi
-litellm            litellm-deploy-849c6868bc-gnjqb                          7m           822Mi
+NAMESPACE          NAME                                                     <b>CPU(cores)   MEMORY(bytes)</b>
+llamacpp-rocm      llamacpp-rocm-deploy-57d48f47d8-6b4vv                    <b>3896m        10881Mi</b>
+llamacpp-rocm      llamacpp-reranker-deploy-69675d4fd7-nm9qr                <b>1m           1041Mi</b>
+crispasr           crispasr-deploy-595c7999df-lql5v                         <b>3m           939Mi</b>
+open-webui         open-webui-deploy-7465cb65d5-ksxm5                       <b>7m           929Mi</b>
+grafana            prometheus-lgtm-prometheus-kube-prome-prometheus-0       <b>14m          853Mi</b>
+litellm            litellm-deploy-849c6868bc-gnjqb                          <b>7m           822Mi</b>
 ...
 ================================================================================
  [3/3] Host Memory, Pod Consumption &amp; Disk Sizing Summary
 ================================================================================
- [RAM - WSL2 Host]  Used: 21.70 GB | Available: 9.65 GB | Total: 31.34 GB (69.2%)
+ <b>[RAM - WSL2 Host]  Used: 21.70 GB | Available: 9.65 GB | Total: 31.34 GB (69.2%)
  [RAM - All Pods ]  Pods Sum: 18.74 GB / 31.34 GB (59.8%)
- [CPU - All Pods ]  Pods Sum: 4.11 Cores / 24 vCPUs (17.1%)
+ [CPU - All Pods ]  Pods Sum: 4.11 Cores / 24 vCPUs (17.1%)</b>
 
  [PVC Actual Usage Breakdown]:
-   - falco/falco-falcosidekick-ui-redis-data-falco-falcosidekick-ui-redis-0  Provisioned: 1Gi  | Actual Used: 0.07 GiB (66.9 MiB)
-   - kube-system/cloudflare-juicefs-postgres-1                               Provisioned: 5Gi  | Actual Used: 0.58 GiB (589.8 MiB)
-   - litellm/litellm-postgres-1                                              Provisioned: 2Gi  | Actual Used: 0.58 GiB (597.0 MiB)
-   - llamacpp-rocm/llamacpp-model-pvc                                        Provisioned: 10Gi | Actual Used: Remote/JuiceFS
-   - open-webui/open-webui-postgres-1                                        Provisioned: 2Gi  | Actual Used: 0.58 GiB (594.3 MiB)
+   - falco/falco-falcosidekick-ui-redis-data-falco-falcosidekick-ui-redis-0  <b>Provisioned: 1Gi  | Actual Used: 0.07 GiB (66.9 MiB)</b>
+   - kube-system/cloudflare-juicefs-postgres-1                               <b>Provisioned: 5Gi  | Actual Used: 0.58 GiB (589.8 MiB)</b>
+   - litellm/litellm-postgres-1                                              <b>Provisioned: 2Gi  | Actual Used: 0.58 GiB (597.0 MiB)</b>
+   - llamacpp-rocm/llamacpp-model-pvc                                        <b>Provisioned: 10Gi | Actual Used: Remote/JuiceFS</b>
+   - open-webui/open-webui-postgres-1                                        <b>Provisioned: 2Gi  | Actual Used: 0.58 GiB (594.3 MiB)</b>
 
- [Storage - PVCs ]  Local-Path Used: 1.80 GB / PVC Provisioned: 20.00 GB (9.0%)
- [Storage - Disk ]  RootFS Used: 182.6 GB / Total Capacity: 1006.9 GB (18.1%) | Free: 773.0 GB
+ <b>[Storage - PVCs ]  Local-Path Used: 1.80 GB / PVC Provisioned: 20.00 GB (9.0%)
+ [Storage - Disk ]  RootFS Used: 182.6 GB / Total Capacity: 1006.9 GB (18.1%) | Free: 773.0 GB</b>
 </pre>
 
 ---
@@ -1375,7 +1375,7 @@ $ ~/00-Installation-Testing/92-PostgreSQL-Valkey-CLI.sh
   [1] PostgreSQL (open-webui-db with pgvector)
   [2] Valkey Cache (litellm valkey-cli)
 
-Select database CLI [Blank to Return]: 1
+<b>Select database CLI [Blank to Return]:</b> 1
 
 ================================================================================
  [92] Open-WebUI PostgreSQL Command Reference (open-webui-db)
@@ -1393,7 +1393,7 @@ Defaulted container "postgres" out of: postgres, bootstrap-controller (init)
 psql (17.2 (Debian 17.2-1.pgdg110+1))
 Type "help" for help.
 
-open-webui-db=#
+<b>open-webui-db=#</b>
 </pre>
 
 ---
@@ -1411,11 +1411,11 @@ $ ~/00-Installation-Testing/93-Open-WebUI-Backup-Recovery.sh
  [2] Restore open-webui-db &lt;- Select from ~/OpenWebUI-Backup/*.sql
  [3] Factory Reset open-webui-db (Drop and Recreate Clean Database)
 
-Enter choice [Blank to Return]: 1
+<b>Enter choice [Blank to Return]:</b> 1
 
-[INFO] Dumping open-webui-db from open-webui/svc/open-webui-postgres-rw...
+<b>[INFO] Dumping open-webui-db from open-webui/svc/open-webui-postgres-rw...
 Defaulted container "postgres" out of: postgres, bootstrap-controller (init)
-[OK] Database backup saved successfully: ~/OpenWebUI-Backup/YYYYMMDD-HHMMSS.sql (508K)
+[OK] Database backup saved successfully: ~/OpenWebUI-Backup/YYYYMMDD-HHMMSS.sql (508K)</b>
 </pre>
 
 ---
@@ -1436,12 +1436,12 @@ $ ~/00-Installation-Testing/94-Download-LLM.sh
    pip install "huggingface_hub[cli]" --break-system-packages
    HF_XET_HIGH_PERFORMANCE=1 huggingface-cli download "llmfan46/Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-GGUF" Qwen3.6-35B-A3B-uncensored-heretic-Native-MTP-Preserved-Q4_K_M.gguf --local-dir /opt/models
 ================================================================================
-[1] Install (Download all listed models)
+<b>[1] Install (Download all listed models)
   1. OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf
   2. OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf
   3. OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/mmproj-Qwen4-35B-A3B-BF16.gguf
   4. ggml-org__Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
-  5. cstr__qwen3-asr-0.6b-GGUF/qwen3-asr-0.6b-q4_k-imatrix.gguf
+  5. cstr__qwen3-asr-0.6b-GGUF/qwen3-asr-0.6b-q4_k-imatrix.gguf</b>
 
 Downloaded listed models, input number to delete:
 [2] OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/ (35G)
@@ -1456,7 +1456,7 @@ Downloaded listed models, input number to delete:
 [11]   └─ kokoro-v1.0.onnx (311M)
 [12]   └─ voices-v1.0.bin (27M)
 
-Select option (Blank to Quit):
+<b>Select option (Blank to Quit):</b>
 </pre>
 
 ---
@@ -1471,26 +1471,26 @@ $ ~/00-Installation-Testing/95-Implement-LLM.sh
  [95] Cluster LLM & Audio Model Manager
 ==========================================================================================
  Main LLM: [Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)] (alias=default) (My-LLaMAcpp-Config.yaml)
- [1]     model = /opt/models/OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf
- [2]    mmproj = /opt/models/OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/mmproj-Qwen4-35B-A3B-BF16.gguf
- [3] draft-mtp = (Disabled / Native MTP)
- [4]      lora = (Disabled)
+ <b>[1]</b>     model = /opt/models/OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf
+ <b>[2]</b>    mmproj = /opt/models/OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/mmproj-Qwen4-35B-A3B-BF16.gguf
+ <b>[3]</b> draft-mtp = (Disabled / Native MTP)
+ <b>[4]</b>      lora = (Disabled)
  (My-LiteLLM-Config.yaml) : model_name: "*"
                             api_base: http://llamacpp-rocm-svc.llamacpp-rocm.svc:8080/v1
 ------------------------------------------------------------------------------------------
- [5] Reranker: [Qwen3-Reranker-0.6B_(Q8_0)] (alias=reranker) (My-LLaMAcpp-Reranker-Config.yaml)
+ <b>[5]</b> Reranker: [Qwen3-Reranker-0.6B_(Q8_0)] (alias=reranker) (My-LLaMAcpp-Reranker-Config.yaml)
      model = /opt/models/ggml-org__Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
      (My-Open-WebUI-Config.yaml): RAG_RERANKING_MODEL: qwen3-reranker-0.6b-q8_0.gguf
        RAG_EXTERNAL_RERANKER_URL: http://llamacpp-reranker-svc.llamacpp-rocm.svc:8081/v1/rerank
 ------------------------------------------------------------------------------------------
- [6] TTS Audio: [Kokoro-ONNX] (TTS_MODEL_ID=thewh1teagle/kokoro-onnx) (My-CrispASR-Kokoro-ONNX-Config.yaml)
+ <b>[6]</b> TTS Audio: [Kokoro-ONNX] (TTS_MODEL_ID=thewh1teagle/kokoro-onnx) (My-CrispASR-Kokoro-ONNX-Config.yaml)
                 /opt/models/thewh1teagle__kokoro-onnx/kokoro-v1.0.onnx
      (My-LiteLLM-Config.yaml): model_name: thewh1teagle/kokoro-onnx
                                api_base: http://crispasr-svc.crispasr.svc:8000/v1
      (My-Open-WebUI-Config.yaml): AUDIO_TTS_MODEL: thewh1teagle/kokoro-onnx
        AUDIO_TTS_OPENAI_API_BASE_URL: http://crispasr-svc.crispasr.svc:8000/v1
 ------------------------------------------------------------------------------------------
- [7] STT Audio: [Qwen3-ASR] (STT_MODEL_ID=cstr/qwen3-asr-0.6b-GGUF) (My-CrispASR-Kokoro-ONNX-Config.yaml)
+ <b>[7]</b> STT Audio: [Qwen3-ASR] (STT_MODEL_ID=cstr/qwen3-asr-0.6b-GGUF) (My-CrispASR-Kokoro-ONNX-Config.yaml)
                 /opt/models/cstr__qwen3-asr-0.6b-GGUF/qwen3-asr-0.6b-q4_k-imatrix.gguf
      (My-LiteLLM-Config.yaml): model_name: cstr/qwen3-asr-0.6b-GGUF
                                api_base: http://crispasr-svc.crispasr.svc:8000/v1
@@ -1504,28 +1504,28 @@ $ ~/00-Installation-Testing/95-Implement-LLM.sh
    CrispASR  : Config[TTS:OK, STT:OK] | Pod: Running (1/1)
 ==========================================================================================
 
- Options: [1]-[4] Main/Vision/MTP/LoRA, [5] Reranker, [6] TTS, [7] STT, [8] Test All (Blank to Quit)
- Select: 1
+ <b>Options: [1]-[4] Main/Vision/MTP/LoRA, [5] Reranker, [6] TTS, [7] STT, [8] Test All (Blank to Quit)
+ Select:</b> 1
 
 --- 1. Main Reasoning Model (.gguf) ---
-  [1] OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf (23.02GB)
-  [2] OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf (10.73GB)
-Select number (Blank = Keep current): 1
+  <b>[1]</b> OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf (23.02GB)
+  <b>[2]</b> OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf (10.73GB)
+<b>Select number (Blank = Keep current):</b> 1
 
 --- 2. Vision Projector (mmproj, Optional) ---
-  [0] None (Clear / Disable)
-  [1] OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/mmproj-Qwen4-35B-A3B-BF16.gguf (0.84GB)
-Select number (Blank = Keep current): 1
+  <b>[0]</b> None (Clear / Disable)
+  <b>[1]</b> OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/mmproj-Qwen4-35B-A3B-BF16.gguf (0.84GB)
+<b>Select number (Blank = Keep current):</b> 1
 
 --- 3. MTP Draft Model (mtp, Optional) ---
-  [0] None (Clear / Disable)
-Select number (Blank = Keep current): 0
+  <b>[0]</b> None (Clear / Disable)
+<b>Select number (Blank = Keep current):</b> 0
 
 --- 4. LoRA Adapter (Optional) ---
-  [0] None (Clear / Disable)
-  [1] OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf (23.02GB)
-  [2] OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf (10.73GB)
-Select number (Blank = Keep current): 0
+  <b>[0]</b> None (Clear / Disable)
+  <b>[1]</b> OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf (23.02GB)
+  <b>[2]</b> OS-Software__Swift-Qwen4-35B-A3B-Uncensored-Heretic-GGUF/Swift-Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf (10.73GB)
+<b>Select number (Blank = Keep current):</b> 0
 
 --- Suggested Config [1]-[4] ---
   Display Name : [Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)]
@@ -1534,8 +1534,8 @@ Select number (Blank = Keep current): 0
   draft-mtp    : (None)
   lora         : (None)
   alias        : default
-Custom Display Model ID (No whitespace) (Blank = keep 'Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)'):
-Write changes to My-LLaMAcpp-Config.yaml? [y/N]:
+<b>Custom Display Model ID (No whitespace) (Blank = keep 'Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)'):</b>
+<b>Write changes to My-LLaMAcpp-Config.yaml? [y/N]:</b>
 </pre>
 
 ---
@@ -1578,15 +1578,15 @@ Select a model [1-4, Default=1, Q=Quit]: 1
    /help      Show this command list        /exit          Exit chat (or Blank Enter)
 --------------------------------------------------------------------------------------
 
-You [turn 1] (Blank to Quit): What is Kubernetes? Reply in one concise sentence.
+<b>You [turn 1] (Blank to Quit):</b> What is Kubernetes? Reply in one concise sentence.
 
-[Thinking Process]
+<b>[Thinking Process]
 The user wants a concise one-sentence definition of Kubernetes.
 [Answer]
 Kubernetes is an open-source platform for automating the deployment, scaling, and management of containerized applications across clusters of machines.
 [Telemetry] TTFT: 1.80s, Prefill: 15.9 tok/s, Eval: 45.4 tok/s, MTP: 25/42 (59.5%)
 
-You [turn 2] (Blank to Quit):
+You [turn 2] (Blank to Quit):</b>
 </pre>
 
 ---
@@ -1640,14 +1640,14 @@ $ ~/00-Installation-Testing/97-Audio-TTS-STT.sh
    /exit       Exit (or Blank Enter)
 --------------------------------------------------------------------------------------
 
-Audio [CrispASR Direct | af_heart] (Blank to Quit): /chat "Hello, how are you doing?"
+<b>Audio [CrispASR Direct | af_heart] (Blank to Quit):</b> /chat "Hello, how are you doing?"
 
-[LLM: Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)]
+<b>[LLM: Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)]
 Hello! I'm doing well, thanks for asking. How's your day going? Is there something I can help with, or would you just like to chat?
 
 [Telemetry] Format: mp3, Size: 187,724 B, TTFA: 1.94s, Total: 14.86s
 
-Audio [CrispASR Direct | af_heart] (Blank to Quit):
+Audio [CrispASR Direct | af_heart] (Blank to Quit):</b>
 </pre>
 
 ---
@@ -1661,7 +1661,7 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
 ================================================================================
  [99] Exporting ESO Secrets for 'my-cisc4900-eso'
 ================================================================================
-{
+<b>{
   "tailscale_client_id": "<i>&lt;Your_Tailscale_Client_ID&gt;</i>",
   "tailscale_client_secret": "<i>&lt;Your_Tailscale_Client_Secret&gt;</i>",
   "cf_account_id": "<i>&lt;Your_Cloudflare_Account_ID&gt;</i>",
@@ -1692,7 +1692,7 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
   "openwebui_db_password": "<i>&lt;Your_OpenWebUI_Postgres_Password&gt;</i>",
   "openwebui_db_url": "postgresql://<i>&lt;Your_OpenWebUI_Postgres_Username&gt;</i>:<i>&lt;Password&gt;</i>@<i>&lt;Postgres_URL&gt;</i>:5432/<i>&lt;Database_Name&gt;</i>",
   "crispasr_api_key": "<i>&lt;Your_CrispASR_API_Key&gt;</i>"
-}
+}</b>
 
 ================================================================================
  [OK] Successfully exported 30 secret keys to "~/My-CISC4900-ESO.json"
