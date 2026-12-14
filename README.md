@@ -1796,7 +1796,7 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
 
  <b>[8] NL2Repo
      Task:</b> O(log n) RangeBIT(n) supporting inclusive range_add & range_sum (n=100k, 20k ops).
-     Prompt: Implement Python class `RangeBIT(n: int)` (0-indexed array of length `n` initialized to 0) supporting:
+     <b>Prompt:</b> Implement Python class `RangeBIT(n: int)` (0-indexed array of length `n` initialized to 0) supporting:
              - `range_add(l: int, r: int, val: int) -> None` (inclusive `[l, r]`)
              - `range_sum(l: int, r: int) -> int` (inclusive `[l, r]`)
              Both operations MUST run in O(log n) time (tested up to n=100000 with 20000 ops). Output ONLY ```python ... ```.
