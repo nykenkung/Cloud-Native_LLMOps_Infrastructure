@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # ========================================================================================
 #  [100] LLM 30-Test Benchmark Suite
-#  Target  : Direct llama.cpp-rocm (alias: default)
 #  Baseline: Qwen/Qwen4-35B-A3B Official 30-Benchmark Matrix
 # ========================================================================================
 set -uo pipefail
+
+# ========================================================================================
+#  USER CONFIGURATION
+#  - Direct K3s LLaMAcpp-ROCm  : API_BASE_URL="k3s"
+#  - OpenAI API Gateway        : API_BASE_URL="https://api.kung.nyc/v1"
+#  - Windows Lemonade          : API_BASE_URL="http://100.86.171.17:13305/api/v1"
+# ========================================================================================
+export API_BASE_URL=""
+export API_KEY=""
+export MODEL_ID=""
 
 if [ -z "${KUBECONFIG:-}" ]; then
   if [ -r "$HOME/.kube/config" ]; then
@@ -20,6 +29,7 @@ trap 'rm -f "$PY_SCRIPT"' EXIT
 cat <<'PYEOF' > "$PY_SCRIPT"
 import ast
 import base64
+import getpass
 import json
 import math
 import os
@@ -36,10 +46,15 @@ import zlib
 
 
 # ==============================================================================
-# 1. Direct llama.cpp-rocm Service Discovery (Default Loaded Model Only)
+# 1. Endpoint & Model Discovery
 # ==============================================================================
 WIDTH = 120
 STREAM_BOX_LINES = 20
+
+API_BASE_URL = ""
+API_KEY = ""
+MODEL_ID = ""
+IS_LLAMACPP = False
 
 
 def get_secret_key(ns, name, key):
@@ -48,7 +63,7 @@ def get_secret_key(ns, name, key):
         capture_output=True, text=True
     )
     if p.returncode == 0 and p.stdout.strip():
-        return base64.b64decode(p.stdout.strip()).decode("utf-8", errors="replace")
+        return base64.b64decode(p.stdout.strip()).decode("utf-8", errors="replace").strip()
     return ""
 
 
@@ -60,26 +75,82 @@ def get_svc_ip(ns, svc):
     return p.stdout.strip() if p.returncode == 0 else ""
 
 
-LLAMA_KEY = get_secret_key("llamacpp-rocm", "llamacpp-api-key", "api-key") or "2561"
-LLAMA_IP = get_svc_ip("llamacpp-rocm", "llamacpp-rocm-svc")
-LLAMA_BASE = f"http://{LLAMA_IP}:8080" if LLAMA_IP else "http://127.0.0.1:8080"
-MODEL_ALIAS = "default"
+def resolve_connection():
+    global API_BASE_URL, API_KEY, MODEL_ID, IS_LLAMACPP
+
+    raw_base = os.environ.get("API_BASE_URL", "").strip()
+    raw_key = os.environ.get("API_KEY", "").strip()
+    MODEL_ID = os.environ.get("MODEL_ID", "").strip()
+
+    if not raw_base:
+        raw_base = input("Enter OpenAI-compatible API Base URL (e.g. https://api.kung.nyc/v1), Blank for Direct LLaMAcpp: ").strip()
+
+    if not raw_base or raw_base.lower() == "k3s":
+        IS_LLAMACPP = True
+        ip = get_svc_ip("llamacpp-rocm", "llamacpp-rocm-svc")
+        if not ip:
+            print("[FAIL] Could not discover K8s service llamacpp-rocm/llamacpp-rocm-svc.")
+            sys.exit(1)
+        API_BASE_URL = f"http://{ip}:8080/v1"
+        API_KEY = raw_key or get_secret_key("llamacpp-rocm", "llamacpp-api-key", "api-key")
+    else:
+        API_BASE_URL = raw_base.rstrip("/")
+        if raw_key:
+            API_KEY = raw_key
+        elif "kung.nyc" in API_BASE_URL or ":13305" in API_BASE_URL:
+            API_KEY = get_secret_key("litellm", "my-litellm-postgres-config", "master-key")
+
+    if not API_KEY:
+        API_KEY = getpass.getpass(f"Enter API Key for {API_BASE_URL} (leave blank if none): ").strip()
 
 
-def verify_default_model():
+def auth_headers():
+    headers = {"Content-Type": "application/json"}
+    if API_KEY:
+        headers["Authorization"] = f"Bearer {API_KEY}"
+    return headers
+
+
+def select_model():
+    global MODEL_ID
     try:
-        req = urllib.request.Request(
-            f"{LLAMA_BASE}/v1/models",
-            headers={"Authorization": f"Bearer {LLAMA_KEY}"}
-        )
-        with urllib.request.urlopen(req, timeout=5) as r:
-            data = json.loads(r.read().decode("utf-8")).get("data", [])
-            if not data:
-                return None
-            return data[0].get("id", MODEL_ALIAS)
-    except Exception as e:
-        print(f"[FAIL] Cannot reach llama.cpp-rocm at {LLAMA_BASE}: {e}")
+        req = urllib.request.Request(f"{API_BASE_URL}/models", headers=auth_headers())
+        with urllib.request.urlopen(req, timeout=10) as r:
+            payload = json.loads(r.read().decode("utf-8"))
+            models = [m.get("id") for m in payload.get("data", []) if m.get("id")]
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace").strip()
+        print(f"[FAIL] Cannot reach {API_BASE_URL}/models: HTTP {e.code} {body}")
         return None
+    except Exception as e:
+        print(f"[FAIL] Cannot reach {API_BASE_URL}/models: {e}")
+        return None
+
+    if not models:
+        print(f"[FAIL] No models returned by {API_BASE_URL}/models.")
+        return None
+
+    if MODEL_ID:
+        if MODEL_ID not in models:
+            print(f"[WARN] Configured MODEL_ID '{MODEL_ID}' not in /models list; proceeding anyway.")
+        return MODEL_ID
+
+    if len(models) == 1:
+        MODEL_ID = models[0]
+        return MODEL_ID
+
+    print("\nAvailable models:")
+    for idx, mid in enumerate(models, 1):
+        print(f"  [{idx}] {mid}")
+    while True:
+        pick = input(f"Select model [1-{len(models)}] (Enter for 1): ").strip()
+        if not pick:
+            MODEL_ID = models[0]
+            return MODEL_ID
+        if pick.isdigit() and 1 <= int(pick) <= len(models):
+            MODEL_ID = models[int(pick) - 1]
+            return MODEL_ID
+        print("[ERROR] Invalid selection.")
 
 
 # ==============================================================================
@@ -113,24 +184,17 @@ def truncate_to_width(s, max_w):
 
 
 class StreamBox:
-    """
-    20-line streaming box:
-    - Fills line 1 -> line 20 top-down.
-    - Once > 20 wrapped lines accumulate, scrolls down showing the latest 20 lines.
-    - Displays live token count, speed (tok/s), and elapsed time in the header.
-    - Erases itself cleanly on close() so the final 1-line result replaces it.
-    """
     def __init__(self, title, width=WIDTH, height=STREAM_BOX_LINES):
         self.title = title
         self.width = width
         self.height = height
-        self.inner_w = width - 4  # "│ " + content + " │"
+        self.inner_w = width - 4
         self.is_tty = sys.stdout.isatty()
         self.lines = [""]
         self.cur_w = 0
         self.rendered = False
         self.last_draw = 0.0
-        self.total_rows = height + 2  # top border + height lines + bottom border
+        self.total_rows = height + 2
         self.tokens = 0
         self.t_start = time.monotonic()
 
@@ -206,7 +270,7 @@ class StreamBox:
 
 
 # ==============================================================================
-# 3. Pure-Python Canvas & Bitmap Font PNG Engine (Hard mmproj Vision Tests)
+# 3. Pure-Python Canvas & Bitmap Font PNG Engine (Vision Tests)
 # ==============================================================================
 FONT_5X7 = {
     "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
@@ -456,7 +520,7 @@ def img_coord_triangle():
 
 
 # ==============================================================================
-# 4. Streaming Inference Client (Live Token Counter + Recording) & Strict Graders
+# 4. Streaming Inference Client & Strict Graders
 # ==============================================================================
 def call_llm(prompt, stream_title="", image_b64=None, max_tokens=16384):
     if image_b64:
@@ -467,8 +531,8 @@ def call_llm(prompt, stream_title="", image_b64=None, max_tokens=16384):
     else:
         user_content = prompt
 
-    payload = json.dumps({
-        "model": MODEL_ALIAS,
+    body = {
+        "model": MODEL_ID,
         "messages": [
             {"role": "system", "content": "Solve rigorously but keep your internal reasoning concise. Verify all edge cases before emitting the exact final answer. Do not include self-test code or top-level assertions in Python outputs."},
             {"role": "user", "content": user_content},
@@ -476,21 +540,18 @@ def call_llm(prompt, stream_title="", image_b64=None, max_tokens=16384):
         "max_tokens": max_tokens,
         "temperature": 0.6,
         "top_p": 0.95,
-        "top_k": 20,
-        "min_p": 0.0,
-        "presence_penalty": 0.0,
-        "cache_prompt": False,
         "stream": True,
         "stream_options": {"include_usage": True},
-    }).encode("utf-8")
+    }
+    if IS_LLAMACPP:
+        body["top_k"] = 20
+        body["min_p"] = 0.0
+        body["cache_prompt"] = False
 
     req = urllib.request.Request(
-        f"{LLAMA_BASE}/v1/chat/completions",
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {LLAMA_KEY}",
-            "Content-Type": "application/json",
-        },
+        f"{API_BASE_URL}/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers=auth_headers(),
     )
 
     box = StreamBox(stream_title)
@@ -679,8 +740,7 @@ def grade_answer_token(ans, expected, aliases=None):
 
 
 # ==============================================================================
-# 5. Qwen4-35B-A3B Full 30-Benchmark EXTREME Matrix (5 Categories)
-#    Reference: Qwen/Qwen4-35B-A3B Official
+# 5. Qwen4-35B-A3B Full 30-Benchmark Matrix (5 Categories)
 # ==============================================================================
 CATEGORIES = [
     (1, "Coding Agent",         "C"),
@@ -1088,9 +1148,9 @@ BENCHMARKS = [
         "grader": lambda ans: grade_answer_token(ans, "75"),
     },
 
-    # ==================== Category 5: Multimodal Vision (mmproj) [25-30] ====================
+    # ==================== Category 5: Multimodal Vision [25-30] ====================
     {
-        "id": 25, "cat_id": 5, "bench": "RealWorldQA", "desc": "mmproj analog clock 04:40",
+        "id": 25, "cat_id": 5, "bench": "RealWorldQA", "desc": "Vision analog clock 04:40",
         "q4_ref": "82.9",
         "image_fn": img_analog_clock_0440,
         "prompt": (
@@ -1100,7 +1160,7 @@ BENCHMARKS = [
         "grader": lambda ans: grade_answer_token(ans, "04:40", aliases=["4:40"]),
     },
     {
-        "id": 26, "cat_id": 5, "bench": "ERQA", "desc": "mmproj 5x5 maze BFS steps",
+        "id": 26, "cat_id": 5, "bench": "ERQA", "desc": "Vision 5x5 maze BFS steps",
         "q4_ref": "67.2",
         "image_fn": img_maze_5x5,
         "prompt": (
@@ -1111,7 +1171,7 @@ BENCHMARKS = [
         "grader": lambda ans: grade_answer_token(ans, "12"),
     },
     {
-        "id": 27, "cat_id": 5, "bench": "ChartoGraphy", "desc": "mmproj chart top2-bot2 diff",
+        "id": 27, "cat_id": 5, "bench": "ChartoGraphy", "desc": "Vision chart top2-bot2 diff",
         "q4_ref": "85.4",
         "image_fn": img_chart_arithmetic,
         "prompt": (
@@ -1121,7 +1181,7 @@ BENCHMARKS = [
         "grader": lambda ans: grade_answer_token(ans, "90"),
     },
     {
-        "id": 28, "cat_id": 5, "bench": "MMMU-Pro Vision", "desc": "mmproj conjunction counting",
+        "id": 28, "cat_id": 5, "bench": "MMMU-Pro Vision", "desc": "Vision conjunction counting",
         "q4_ref": "74.0",
         "image_fn": img_shape_grid_4x4,
         "prompt": (
@@ -1131,7 +1191,7 @@ BENCHMARKS = [
         "grader": lambda ans: grade_answer_token(ans, "3"),
     },
     {
-        "id": 29, "cat_id": 5, "bench": "DocVQA-Visual", "desc": "mmproj bitmap OCR receipt",
+        "id": 29, "cat_id": 5, "bench": "DocVQA-Visual", "desc": "Vision bitmap OCR receipt",
         "q4_ref": "93.2",
         "image_fn": img_ocr_invoice,
         "prompt": (
@@ -1141,7 +1201,7 @@ BENCHMARKS = [
         "grader": lambda ans: grade_answer_token(ans, "368"),
     },
     {
-        "id": 30, "cat_id": 5, "bench": "MathVista-Visual", "desc": "mmproj grid triangle area",
+        "id": 30, "cat_id": 5, "bench": "MathVista-Visual", "desc": "Vision grid triangle area",
         "q4_ref": "81.6",
         "image_fn": img_coord_triangle,
         "prompt": (
@@ -1161,8 +1221,8 @@ def avg_ref(vals):
     return f"{sum(nums)/len(nums):.1f}%" if nums else "-"
 
 
-def run_suite(loaded_id, selected_cases, label):
-    print(f"\n[RUN] {label} ({len(selected_cases)} tests) -> {loaded_id} @ {LLAMA_BASE}")
+def run_suite(selected_cases, label):
+    print(f"\n[RUN] {label} ({len(selected_cases)} tests) -> {MODEL_ID} @ {API_BASE_URL}")
     print("-" * WIDTH)
 
     cat_map = {cid: cname for cid, cname, _ in CATEGORIES}
@@ -1230,24 +1290,27 @@ def run_suite(loaded_id, selected_cases, label):
                 mtp_acc.append(da / dn * 100.0)
 
             status = "PASS" if ok else "FAIL"
-            retry_note = " (Passed with Hint)" if (retried and ok) else (" (Failed after Hint)" if retried else "")
+            retry_note = " (Passed with Hint)" if (retried and ok) else (" (Failed with Hint)" if retried else "")
             label_col = f"[{tag}] {case['bench']}"
             print(
-                f" {id_str:>4} {label_col:<26} | {status:<4} | "
-                f"{gen_tok:4d} tokens | {pps:6.1f} tok/s | Qwen4-35B-A3B Benchmark: {case['q4_ref']:>4}%{retry_note}",
+                f" {id_str:>5} {label_col:<26} | {status:<4} | "
+                f"{gen_tok:5d} tokens | {pps:5.1f} tok/s | Official Qwen4-35B-A3B: {case['q4_ref']:>4}%{retry_note}",
                 flush=True,
             )
             if not ok:
                 snippet = re.sub(r"\s+", " ", (ans or "").strip())[:160]
                 msg = detail or "Assertion/check failed"
-                print(f"       └─ [ERR DETAIL] {msg}" + (f" | Output: {snippet}" if snippet else ""), flush=True)
+                print(f"   └─ [ERR DETAIL] {msg}" + (f" | Output: {snippet}" if snippet else ""), flush=True)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace").strip()
+            print(f" {id_str:>5} [ERR] {case['bench']:<19} | ERR  | HTTP {e.code}: {body[:160]}", flush=True)
         except Exception as e:
-            print(f" {id_str:>4} [ERR] {case['bench']:<19} | ERR  | {e}", flush=True)
+            print(f" {id_str:>5} [ERR] {case['bench']:<19} | ERR  | {e}", flush=True)
 
     print("")
     print("-" * WIDTH)
-    print(f" Benchmark Complete. Score Summary of {loaded_id} (default + mmproj + MTP):")
-    print(f" {'Category':<24} | {'Local Result':<16} | {'Gen Tokens':<12} | {'Qwen4-35B-A3B Benchmark':<18} | {'Status'}")
+    print(f" Benchmark Complete. Score Summary of {MODEL_ID}:")
+    print(f" {'Category':<24} | {'Local Result':<16} | {'Gen Tokens':<12} | {'Qwen4-35B-A3B Ref':<18} | {'Status'}")
     print("-" * WIDTH)
 
     tot_pass = tot_cases = 0
@@ -1281,11 +1344,11 @@ def run_suite(loaded_id, selected_cases, label):
     input("\nPress Enter to return to Main Menu.")
 
 
-def print_menu(loaded_id):
+def print_menu():
     print("")
     print("=" * WIDTH)
-    print(f" [100] LMM Benchmark Suite (30 Hard Tests: Text + Vision mmproj + MTP)")
-    print(f" Active Endpoint: {LLAMA_BASE} | Loaded Model: {loaded_id} (alias: {MODEL_ALIAS})")
+    print(f" [100] LLM Benchmark Suite (30 Hard Tests: Text + Vision)")
+    print(f" Active Endpoint: {API_BASE_URL} | Active Model: {MODEL_ID}")
     print(f" Matrix Baseline: Official Qwen4-35B-A3B Benchmark")
     print("=" * WIDTH)
     print(f" [A] Full Detailed Suite [1-30]")
@@ -1311,30 +1374,30 @@ def print_menu(loaded_id):
 
 
 def main():
-    loaded_id = verify_default_model()
-    if not loaded_id:
+    resolve_connection()
+    if not select_model():
         sys.exit(1)
 
     cat_by_key = {key: (cid, cname) for cid, cname, key in CATEGORIES}
 
     while True:
-        print_menu(loaded_id)
+        print_menu()
         choice = input("Run Benchmark by Number [1]-[30] or [A]-[G] (Blank to Quit): ").strip().upper()
         if not choice or choice in ("Q", "QUIT", "EXIT"):
             print("[INFO] Exiting Benchmark Suite.")
             break
         if choice == "A":
-            run_suite(loaded_id, BENCHMARKS, "Full Test [1-30]")
+            run_suite(BENCHMARKS, "Full Test [1-30]")
         elif choice == "B":
             quick = [b for b in BENCHMARKS if b["id"] in QUICK_TEST_IDS]
-            run_suite(loaded_id, quick, "Quick Test (5 Representative Benchmarks)")
+            run_suite(quick, "Quick Test (5 Representative Benchmarks)")
         elif choice in cat_by_key:
             cid, cname = cat_by_key[choice]
             subset = [b for b in BENCHMARKS if b["cat_id"] == cid]
-            run_suite(loaded_id, subset, f"Category [{choice}]: {cname}")
+            run_suite(subset, f"Category [{choice}]: {cname}")
         elif choice.isdigit() and 1 <= int(choice) <= len(BENCHMARKS):
             target = [b for b in BENCHMARKS if b["id"] == int(choice)]
-            run_suite(loaded_id, target, f"Single Test [{choice}]: {target[0]['bench']}")
+            run_suite(target, f"Single Test [{choice}]: {target[0]['bench']}")
         else:
             print("[ERROR] Invalid selection. Enter [1]-[30], [A]-[G], or Blank to Quit.")
 

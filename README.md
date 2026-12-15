@@ -1953,57 +1953,88 @@ $ ~/00-Installation-Testing/99-Export-ESO-Secrets.sh
 ```
 **Observed Diagnostic Output (Live Cluster Run on `WSL_SSH`):**
 <pre>
+Enter OpenAI-compatible API Base URL (e.g. https://api.kung.nyc/v1), Blank for Direct LLaMAcpp:
+
 ========================================================================================================================
- [100] LLM Benchmark Suite (30 Hard Tests: Text + Vision mmproj + MTP)
- Active Endpoint: http://10.43.225.228:8080 | Loaded Model: Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL) (alias: default)
+ [100] LLM Benchmark Suite (30 Hard Tests: Text + Vision)
+ Active Endpoint: http://10.43.225.228:8080/v1 | Active Model: Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)
  Matrix Baseline: Official Qwen4-35B-A3B Benchmark
 ========================================================================================================================
-[RUN] Full Test [1-30] (30 tests) -&gt; Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL) @ http://10.43.225.228:8080
+ <b>[A]</b> Full Detailed Suite [1-30]
+ <b>[B]</b> Quick Smoke Test [1, 9, 15, 19, 25]
+ <b>[C]</b> Coding Agent [1-8]
+   <b>[1]</b> SWE-bench Pro       - RangeModule half-open [l,r)    |  <b>[5]</b> FrontierCode-AA     - Bitmask BFS Keys & Locks
+   <b>[2]</b> DeepSWE v1.1        - Strict O(1) LFU Cache          |  <b>[6]</b> Claw-Eval (Avg)     - From-scratch JSON parser
+   <b>[3]</b> Terminal-Bench 2.1  - POSIX awk 5xx latency agg      |  <b>[7]</b> QwenClawBench       - 5-field Cron next-run calc
+   <b>[4]</b> SWE-bench Multiling - RFC 3629 UTF-8 byte validator  |  <b>[8]</b> NL2Repo             - O(log n) RangeBIT add/sum
 ------------------------------------------------------------------------------------------------------------------------
-  <b>[1] [TEXT] SWE-bench Pro       | PASS | 4414 tokens |   70.4 tok/s | Qwen4-35B-A3B Benchmark: 82.4%
-  [2] [TEXT] DeepSWE v1.1        | PASS | 1803 tokens |   78.5 tok/s | Qwen4-35B-A3B Benchmark: 59.1% (Passed with Hint)
-  [3] [TEXT] Terminal-Bench 2.1  | PASS | 1089 tokens |   61.1 tok/s | Qwen4-35B-A3B Benchmark: 84.8%
-  [4] [TEXT] SWE-bench Multiling | PASS | 1495 tokens |   81.5 tok/s | Qwen4-35B-A3B Benchmark: 74.5%
-  [5] [TEXT] FrontierCode-AA     | PASS | 1314 tokens |   73.3 tok/s | Qwen4-35B-A3B Benchmark: 53.2%
-  [6] [TEXT] Claw-Eval (Avg)     | PASS | 4426 tokens |   72.7 tok/s | Qwen4-35B-A3B Benchmark: 76.0%
-  [7] [TEXT] QwenClawBench       | PASS | 7584 tokens |   63.1 tok/s | Qwen4-35B-A3B Benchmark: 64.0%
-  [8] [TEXT] NL2Repo             | PASS | 1275 tokens |   75.8 tok/s | Qwen4-35B-A3B Benchmark: 41.2%
-  [9] [TEXT] Tau2-Bench          | PASS |  128 tokens |   70.7 tok/s | Qwen4-35B-A3B Benchmark: 82.3%
- [10] [TEXT] VITA-Bench          | PASS |  302 tokens |   55.0 tok/s | Qwen4-35B-A3B Benchmark: 48.0%
- [11] [TEXT] DeepPlanning        | PASS | 3918 tokens |   61.2 tok/s | Qwen4-35B-A3B Benchmark: 39.5%
- [12] [TEXT] MCPMark             | PASS |  259 tokens |   78.7 tok/s | Qwen4-35B-A3B Benchmark: 51.0%
- [13] [TEXT] APEX-Agents v1.1    | PASS | 1005 tokens |   74.4 tok/s | Qwen4-35B-A3B Benchmark: 68.5% (Passed with Hint)
- [14] [TEXT] WideSearch          | PASS |  228 tokens |   75.2 tok/s | Qwen4-35B-A3B Benchmark: 66.2%
- [15] [TEXT] MMLU-Pro            | PASS |  842 tokens |   73.2 tok/s | Qwen4-35B-A3B Benchmark: 87.5%
- [16] [TEXT] MMLU-Redux          | PASS |  134 tokens |   48.4 tok/s | Qwen4-35B-A3B Benchmark: 94.1%
- [17] [TEXT] SuperGPQA           | PASS |  818 tokens |   74.5 tok/s | Qwen4-35B-A3B Benchmark: 68.4%
- [18] [TEXT] Qwen4-Arch QA       | PASS |  747 tokens |   68.6 tok/s | Qwen4-35B-A3B Benchmark: 91.5%
- [19] [TEXT] GPQA-Diamond        | PASS |  533 tokens |   73.5 tok/s | Qwen4-35B-A3B Benchmark: 87.0%
- [20] [TEXT] HLE                 | PASS |  897 tokens |   68.0 tok/s | Qwen4-35B-A3B Benchmark: 28.5%
- [21] [TEXT] LiveCodeBench v6    | PASS | 5451 tokens |   69.0 tok/s | Qwen4-35B-A3B Benchmark: 84.2% (Passed with Hint)
- [22] [TEXT] HMMT Feb 26         | PASS | 1222 tokens |   76.7 tok/s | Qwen4-35B-A3B Benchmark: 88.0%
- [23] [TEXT] IMOAnswerBench      | PASS |  930 tokens |   81.7 tok/s | Qwen4-35B-A3B Benchmark: 83.4%
- [24] [TEXT] AIME26              | PASS | 1013 tokens |   74.6 tok/s | Qwen4-35B-A3B Benchmark: 94.5%
- [25] [VISION] RealWorldQA       | PASS | 1434 tokens |   73.1 tok/s | Qwen4-35B-A3B Benchmark: 82.9%
- [26] [VISION] ERQA              | PASS | 1763 tokens |   76.0 tok/s | Qwen4-35B-A3B Benchmark: 67.2%
- [27] [VISION] ChartoGraphy      | PASS |  339 tokens |   73.8 tok/s | Qwen4-35B-A3B Benchmark: 85.4%
- [28] [VISION] MMMU-Pro Vision   | PASS |  350 tokens |   77.5 tok/s | Qwen4-35B-A3B Benchmark: 74.0%
- [29] [VISION] DocVQA-Visual     | PASS |  173 tokens |   77.8 tok/s | Qwen4-35B-A3B Benchmark: 93.2%
- [30] [VISION] MathVista-Visual  | PASS |  277 tokens |   81.7 tok/s | Qwen4-35B-A3B Benchmark: 81.6%</b>
+ <b>[D]</b> General & Tool Agent [9-14]
+   <b>[9]</b> Tau2-Bench          - Multi-policy K8s triage plan   | <b>[12]</b> MCPMark             - JSON-RPC 2.0 MCP batch
+  <b>[10]</b> VITA-Bench          - Deadlock & cycle root-cause    | <b>[13]</b> APEX-Agents v1.1    - Multi-hop K8s config audit
+  <b>[11]</b> DeepPlanning        - 4-Core RCPSP makespan          | <b>[14]</b> WideSearch          - Temporal override & unit trap
+------------------------------------------------------------------------------------------------------------------------
+ <b>[E]</b> Knowledge & Arch [15-18]
+  <b>[15]</b> MMLU-Pro            - Exact GQA KV Cache MiB math    | <b>[17]</b> SuperGPQA           - Reduced density matrix purity
+  <b>[16]</b> MMLU-Redux          - Raft Fig. 8 commit safety      | <b>[18]</b> Qwen4-Arch QA       - MTP expected tokens/step
+------------------------------------------------------------------------------------------------------------------------
+ <b>[F]</b> STEM & Reasoning [19-24]
+  <b>[19]</b> GPQA-Diamond        - Relativistic inelastic mass    | <b>[22]</b> HMMT Feb 26         - Power tower 7^(7^7) mod 1000
+  <b>[20]</b> HLE                 - Wheel W_6 chromatic poly       | <b>[23]</b> IMOAnswerBench      - Deg-2026 Lagrange poly eval
+  <b>[21]</b> LiveCodeBench v6    - Digit DP up to 10^12           | <b>[24]</b> AIME26              - 3-variable LCM triple count
+------------------------------------------------------------------------------------------------------------------------
+ <b>[G]</b> Multimodal Vision [25-30]
+  <b>[25]</b> RealWorldQA         - Vision analog clock 04:40      | <b>[28]</b> MMMU-Pro Vision     - Vision conjunction counting
+  <b>[26]</b> ERQA                - Vision 5x5 maze BFS steps      | <b>[29]</b> DocVQA-Visual       - Vision bitmap OCR receipt
+  <b>[27]</b> ChartoGraphy        - Vision chart top2-bot2 diff    | <b>[30]</b> MathVista-Visual    - Vision grid triangle area
+========================================================================================================================
+<b>Run Benchmark by Number [1]-[30] or [A]-[G] (Blank to Quit):</b> A
+
+[RUN] Full Test [1-30] (30 tests) -> Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL) @ http://10.43.225.228:8080/v1
+------------------------------------------------------------------------------------------------------------------------
+   <b>[1] [TEXT] SWE-bench Pro       | PASS |  4766 tokens |  66.2 tok/s | Official Qwen4-35B-A3B: 82.4%
+   [2] [TEXT] DeepSWE v1.1        | PASS |  1754 tokens |  80.7 tok/s | Official Qwen4-35B-A3B: 59.1% (Passed with Hint)
+   [3] [TEXT] Terminal-Bench 2.1  | PASS |   642 tokens |  63.7 tok/s | Official Qwen4-35B-A3B: 84.8%
+   [4] [TEXT] SWE-bench Multiling | PASS |  1919 tokens |  82.6 tok/s | Official Qwen4-35B-A3B: 74.5%
+   [5] [TEXT] FrontierCode-AA     | PASS |  1500 tokens |  73.2 tok/s | Official Qwen4-35B-A3B: 53.2%
+   [6] [TEXT] Claw-Eval (Avg)     | PASS |  3514 tokens |  80.1 tok/s | Official Qwen4-35B-A3B: 76.0%
+   [7] [TEXT] QwenClawBench       | PASS | 20270 tokens |  63.7 tok/s | Official Qwen4-35B-A3B: 64.0% (Passed with Hint)
+   [8] [TEXT] NL2Repo             | PASS |  1071 tokens |  75.0 tok/s | Official Qwen4-35B-A3B: 41.2%
+   [9] [TEXT] Tau2-Bench          | PASS |   251 tokens |  69.2 tok/s | Official Qwen4-35B-A3B: 82.3%
+  [10] [TEXT] VITA-Bench          | PASS |   361 tokens |  64.4 tok/s | Official Qwen4-35B-A3B: 48.0%
+  [11] [TEXT] DeepPlanning        | PASS |  3736 tokens |  62.9 tok/s | Official Qwen4-35B-A3B: 39.5%
+  [12] [TEXT] MCPMark             | PASS |   319 tokens |  81.8 tok/s | Official Qwen4-35B-A3B: 51.0%
+  [13] [TEXT] APEX-Agents v1.1    | PASS |   686 tokens |  66.1 tok/s | Official Qwen4-35B-A3B: 68.5% (Passed with Hint)
+  [14] [TEXT] WideSearch          | PASS |   206 tokens |  82.3 tok/s | Official Qwen4-35B-A3B: 66.2%
+  [15] [TEXT] MMLU-Pro            | PASS |   906 tokens |  80.7 tok/s | Official Qwen4-35B-A3B: 87.5%
+  [16] [TEXT] MMLU-Redux          | PASS |   135 tokens |  55.0 tok/s | Official Qwen4-35B-A3B: 94.1%
+  [17] [TEXT] SuperGPQA           | PASS |   820 tokens |  75.8 tok/s | Official Qwen4-35B-A3B: 68.4%
+  [18] [TEXT] Qwen4-Arch QA       | PASS |   531 tokens |  73.8 tok/s | Official Qwen4-35B-A3B: 91.5%
+  [19] [TEXT] GPQA-Diamond        | PASS |   559 tokens |  74.6 tok/s | Official Qwen4-35B-A3B: 87.0%
+  [20] [TEXT] HLE                 | PASS |  1326 tokens |  70.7 tok/s | Official Qwen4-35B-A3B: 28.5%
+  [21] [TEXT] LiveCodeBench v6    | PASS |  1939 tokens |  69.7 tok/s | Official Qwen4-35B-A3B: 84.2%
+  [22] [TEXT] HMMT Feb 26         | PASS |  1098 tokens |  83.0 tok/s | Official Qwen4-35B-A3B: 88.0%
+  [23] [TEXT] IMOAnswerBench      | PASS |  1157 tokens |  82.8 tok/s | Official Qwen4-35B-A3B: 83.4%
+  [24] [TEXT] AIME26              | PASS |  1288 tokens |  73.9 tok/s | Official Qwen4-35B-A3B: 94.5%
+  [25] [VISION] RealWorldQA       | PASS |   537 tokens |  70.2 tok/s | Official Qwen4-35B-A3B: 82.9%
+  [26] [VISION] ERQA              | PASS |  1873 tokens |  78.2 tok/s | Official Qwen4-35B-A3B: 67.2%
+  [27] [VISION] ChartoGraphy      | PASS |   632 tokens |  81.7 tok/s | Official Qwen4-35B-A3B: 85.4%
+  [28] [VISION] MMMU-Pro Vision   | PASS |   420 tokens |  84.6 tok/s | Official Qwen4-35B-A3B: 74.0%
+  [29] [VISION] DocVQA-Visual     | PASS |   173 tokens |  84.6 tok/s | Official Qwen4-35B-A3B: 93.2%
+  [30] [VISION] MathVista-Visual  | PASS |   449 tokens |  75.5 tok/s | Official Qwen4-35B-A3B: 81.6%</b>
 
 ------------------------------------------------------------------------------------------------------------------------
- Benchmark Complete. Score Summary of Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL) (default + mmproj + MTP):
+ Benchmark Complete. Score Summary of Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL):
  Category                 | Local Result     | Gen Tokens   | Qwen4-35B-A3B Ref  | Status
 ------------------------------------------------------------------------------------------------------------------------
- <b>Coding Agent             |  8/ 8 (100.0%)   | 23,400 tok   | 66.9%              | PASS
- General &amp; Tool Agent     |  6/ 6 (100.0%)   | 5,840 tok    | 59.2%              | PASS
- Knowledge &amp; Arch         |  4/ 4 (100.0%)   | 2,541 tok    | 85.4%              | PASS
- STEM &amp; Reasoning         |  6/ 6 (100.0%)   | 10,046 tok   | 77.6%              | PASS
- Multimodal Vision        |  6/ 6 (100.0%)   | 4,336 tok    | 80.7%              | PASS</b>
+ <b>Coding Agent             |  8/ 8 (100.0%)   | 35,436 tok   | 66.9%              | PASS
+ General & Tool Agent     |  6/ 6 (100.0%)   | 5,559 tok    | 59.2%              | PASS
+ Knowledge & Arch         |  4/ 4 (100.0%)   | 2,392 tok    | 85.4%              | PASS
+ STEM & Reasoning         |  6/ 6 (100.0%)   | 7,367 tok    | 77.6%              | PASS
+ Multimodal Vision        |  6/ 6 (100.0%)   | 4,084 tok    | 80.7%              | PASS</b>
 ------------------------------------------------------------------------------------------------------------------------
  <b>Overall Score     : 30/30 (100.0%)
- Token Usage       : Prompt: 11,862 | Generated: 46,163 | Total: 58,025 (Avg Gen: 1538.8 tok/test)
- Perf &amp; MTP Stats  : 71.98 tok/s | Avg Prefill: 777.4 ms | Avg MTP Accept: 74.2%</b>
+ Token Usage       : Prompt: 11,909 | Generated: 54,838 | Total: 66,747 (Avg Gen: 1827.9 tok/test)
+ Perf & MTP Stats  : 74.22 tok/s | Avg Prefill: 792.2 ms | Avg MTP Accept: 74.8%</b>
 ========================================================================================================================
 </pre>
 
