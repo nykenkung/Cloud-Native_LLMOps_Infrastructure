@@ -29,8 +29,8 @@ do_install() {
     -n ingress-nginx --create-namespace \
     --set controller.service.type=ClusterIP \
     --set controller.hostNetwork=true \
-    --set controller.config.add-headers=ingress-nginx/ingress-nginx-security-headers \
-    --set controller.config.hide-headers=Server,X-Powered-By
+    --set controller.config.add-headers=ingress-nginx/ingress-nginx-headers \
+    --set 'controller.config.hide-headers=Server\,X-Powered-By'
 
   # Prevent RollingUpdate port conflict on single-node hostNetwork (80/443)
   kubectl patch deployment ingress-nginx-controller -n ingress-nginx \

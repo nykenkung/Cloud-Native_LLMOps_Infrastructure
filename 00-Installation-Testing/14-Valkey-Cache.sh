@@ -53,11 +53,10 @@ do_test() {
 
 do_delete() {
   kubectl delete --ignore-not-found \
-    -f "$HOME/14-Valkey-Cache/2-Valkey-ConfigMap.yaml" \
+    -f "$HOME/14-Valkey-Cache/2-Valkey-Deployment.yaml" \
     -f "$HOME/14-Valkey-Cache/3-Valkey-Service.yaml" \
     -f "$HOME/14-Valkey-Cache/4-Valkey-NetworkPolicy.yaml" \
     -f "$HOME/14-Valkey-Cache/5-Valkey-PodMonitor.yaml"
-  kubectl delete -f "$HOME/14-Valkey-Cache/5-Valkey-PodMonitor.yaml" --ignore-not-found
   echo "=== [14] Deletion Completed Successfully ==="
 }
 

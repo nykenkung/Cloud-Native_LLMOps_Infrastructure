@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: ingress-nginx-security-headers-cm
+  name: ingress-nginx-headers
   namespace: ingress-nginx
 data:
   Strict-Transport-Security: "max-age=31536000; includeSubDomains"

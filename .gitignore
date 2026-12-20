@@ -3,5 +3,6 @@
 01-Hardware-OS-Configuration/wsl.conf
 07-External-Secrets-Operator/My-Google-Cloud-Platform-CSS.yaml
 07-External-Secrets-Operator/wif-credentials.json
+12-ArgoCD-GitOps/[ArgoCD-WebUI]External-Secrets.yaml
 OpenWebUI-Backup/
 My-CISC4900-ESO.json
