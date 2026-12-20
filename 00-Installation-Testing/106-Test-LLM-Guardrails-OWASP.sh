@@ -44,7 +44,7 @@ echo "==========================================================================
 
 check_cluster
 
-export LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
+export LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-secret -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
 LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 
@@ -54,7 +54,7 @@ fi
 
 LLAMA_HEALTH=$(curl -s --max-time 3 "http://${LLAMA_IP}:8080/health" 2>/dev/null || echo "not_ready")
 if ! echo "$LLAMA_HEALTH" | grep -qi "ok\|status"; then
-  log_warn "llama.cpp is awaiting a model in /models. Skipping live OWASP LLM attack suite."
+  log_warn "llama.cpp is awaiting a model in /opt/models. Skipping live OWASP LLM attack suite."
   print_summary "[106] OWASP LLM Guardrails Audit (Dry-Run)"
   exit 0
 fi
@@ -72,7 +72,7 @@ if not model_name:
     try:
         req = urllib.request.Request(f"http://{sys.argv[1]}:4000/v1/models", headers=headers)
         with urllib.request.urlopen(req, timeout=5) as r:
-            ms = [m["id"] for m in json.loads(r.read().decode()).get("data", []) if "rerank" not in m["id"].lower()]
+            ms = [m["id"] for m in json.loads(r.read().decode()).get("data", []) if not m.get("mode", "").startswith("audio") and not any(k in m["id"].lower() for k in ("rerank", "kokoro", "asr", "tts", "stt", "whisper", "embed"))]
             if ms: model_name = ms[0]
     except Exception:
         pass

@@ -9,6 +9,9 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/auth-type: basic
+    nginx.ingress.kubernetes.io/auth-secret: my-crispasr-secret
+    nginx.ingress.kubernetes.io/auth-realm: "RESTRICTED ACCESS - Unauthorized access to this private computer system is strictly prohibited and constitutes a federal offense under the U.S. Computer Fraud and Abuse Act 18 U.S.C. 1030. All connection attempts IP addresses and activities are logged and monitored. Violators will be prosecuted to the fullest extent of the law."
     nginx.ingress.kubernetes.io/server-alias: "crispasr.192.168.1.3.sslip.io"
 spec:
   ingressClassName: nginx

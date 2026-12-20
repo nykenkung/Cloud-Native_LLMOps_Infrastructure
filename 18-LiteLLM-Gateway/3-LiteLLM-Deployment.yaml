@@ -4,7 +4,12 @@ metadata:
   name: litellm-deploy
   namespace: litellm
 spec:
-  replicas: 2
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: litellm
@@ -13,6 +18,7 @@ spec:
       labels:
         app: litellm
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: litellm
         image: ghcr.io/berriai/litellm:main-stable
@@ -22,30 +28,37 @@ spec:
           - "--port"
           - "4000"
           - "--num_workers"
-          - "1"
+          - "2"
         ports:
         - containerPort: 4000
           name: http
+        securityContext:
+          allowPrivilegeEscalation: false
         env:
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
-              name: my-litellm-postgres-config
+              name: my-litellm-postgres-secret
               key: database-url
         - name: LITELLM_MASTER_KEY
           valueFrom:
             secretKeyRef:
-              name: my-litellm-postgres-config
+              name: my-litellm-postgres-secret
               key: master-key
+        - name: LLAMACPP_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: my-litellm-postgres-secret
+              key: llamacpp-api-key
         - name: CRISPASR_API_KEY
           valueFrom:
             secretKeyRef:
-              name: crispasr-api-key
+              name: my-litellm-crispasr-secret
               key: api-key
         - name: STORE_MODEL_IN_DB
           value: "False"
         - name: REDIS_HOST
-          value: "valkey-svc.litellm.svc"
+          value: "litellm-valkey-svc.litellm.svc"
         - name: REDIS_PORT
           value: "6379"
         volumeMounts:
@@ -78,7 +91,7 @@ spec:
           failureThreshold: 3
         resources:
           requests:
-            cpu: 500m
+            cpu: 250m
             memory: 512Mi
           limits:
             cpu: 2000m

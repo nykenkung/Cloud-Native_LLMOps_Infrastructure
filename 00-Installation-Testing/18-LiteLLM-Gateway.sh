@@ -34,9 +34,9 @@ do_install() {
     done
     kubectl rollout restart -n litellm deploy/litellm-deploy
     kubectl rollout status -n litellm deploy/litellm-deploy
-    echo "=== [18 Re-apply & Rollout Restart Completed Successfully] ==="
+    echo "=== [18] Re-apply & Rollout Restart Completed Successfully ==="
   else
-    echo "=== [18 Installation Finished Successfully] ==="
+    echo "=== [18] Installation Finished Successfully ==="
   fi
 }
 
@@ -57,19 +57,19 @@ do_test() {
   else
     fail_exit "[FAIL] LiteLLM /health/liveliness check failed: $LITELLM_HEALTH"
   fi
-  INGRESS_API=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: api.192.168.1.3.sslip.io" --max-time 5 "http://127.0.0.1:80/health/liveliness" || echo "000")
-  if [ "$INGRESS_API" = "000" ]; then
-    fail_exit "[FAIL] Ingress HTTP Route (api.192.168.1.3.sslip.io) unreachable"
+  INGRESS_API=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: litellm.192.168.1.3.sslip.io" --max-time 5 "http://127.0.0.1:80/health/liveliness" || echo "000")
+  if [ "$INGRESS_API" = "200" ]; then
+    echo "[OK] Ingress HTTP Route (litellm.192.168.1.3.sslip.io): HTTP $INGRESS_API"
   else
-    echo "[OK] Ingress HTTP Route (api.192.168.1.3.sslip.io): HTTP $INGRESS_API"
+    fail_exit "[FAIL] Ingress HTTP Route (litellm.192.168.1.3.sslip.io) expected HTTP 200, got HTTP $INGRESS_API"
   fi
-  echo "=== [18 Verification Completed Successfully] ==="
+  echo "=== [18] Verification Completed Successfully ==="
 }
 
 do_delete() {
-  kubectl delete ns litellm --ignore-not-found
   kubectl delete -f "$HOME/18-LiteLLM-Gateway" --ignore-not-found
-  echo "=== [18 Deletion Completed Successfully] ==="
+  kubectl delete ns litellm --ignore-not-found
+  echo "=== [18] Deletion Completed Successfully ==="
 }
 
 case "${1:-}" in

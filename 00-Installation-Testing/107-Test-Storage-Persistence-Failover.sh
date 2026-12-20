@@ -117,7 +117,7 @@ fi
 # 2. CloudNativePG HA Status & WAL Archiver Audit
 echo ""
 echo "=== 2. CloudNativePG Enterprise Clusters & WAL Archiving Audit ==="
-for pair in "kube-system:cloudflare-juicefs-postgres" "litellm:litellm-postgres" "open-webui:open-webui-postgres"; do
+for pair in "kube-system:cloudflare-juicefs-postgres" "litellm:litellm-postgres" "open-webui:open-webui-postgres" "comfyui:comfyui-postgres"; do
   ns="${pair%%:*}"; cname="${pair#*:}"
   PHASE=$(kubectl get cluster -n "$ns" "$cname" -o jsonpath='{.status.phase}' 2>/dev/null || echo "Missing")
   READY=$(kubectl get cluster -n "$ns" "$cname" -o jsonpath='{.status.readyInstances}' 2>/dev/null || echo "0")

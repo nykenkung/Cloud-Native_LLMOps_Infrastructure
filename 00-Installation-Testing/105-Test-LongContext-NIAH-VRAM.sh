@@ -38,13 +38,13 @@ check_cluster() {
 }
 
 echo "================================================================================"
-echo " [105] Long-Context Stress (4K~32K), Needle-In-A-Haystack & ROCm VRAM Monitor"
-echo " Scope: 4K/8K/16K/32K Context Recall (25%/50%/75% Depth) + Prefill + VRAM Peak"
+echo " [105] Long-Context Stress (4K~32K), Needle-In-A-Haystack & ROCm V-RAM Monitor"
+echo " Scope: 4K/8K/16K/32K Context Recall (25%/50%/75% Depth) + Prefill + V-RAM Peak"
 echo "================================================================================"
 
 check_cluster
 
-export LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
+export LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-secret -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
 LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 
@@ -60,8 +60,8 @@ if command -v rocm-smi >/dev/null 2>&1; then
   log_pass "rocm-smi telemetry accessible."
 else
   log_info "rocm-smi not on host PATH; querying amd-rocdxg pod if available..."
-  kubectl exec -n amd-rocdxg deployment/amd-rocdxg-deploy -- python3 -c \
-    "import torch; print(f'GPU: {torch.cuda.get_device_name(0)} | Total VRAM: {torch.cuda.get_device_properties(0).total_memory/(1024**3):.2f} GB')" 2>/dev/null || log_warn "Could not query GPU VRAM directly."
+  kubectl exec -n amd-rocdxg deployment/amd-rocdxg-deploy -- /opt/venv/bin/python -c \
+    "import torch; print(f'GPU: {torch.cuda.get_device_name(0)} | Total V-RAM: {torch.cuda.get_device_properties(0).total_memory/(1024**3):.2f} GB')" 2>/dev/null || log_warn "Could not query GPU V-RAM directly."
 fi
 
 # 2. Combined Stepped Context + NIAH Matrix (up to 32K)
@@ -69,8 +69,8 @@ echo ""
 echo "=== 2. Stepped 4K -> 8K -> 16K -> 32K NIAH Recall & Latency Matrix ==="
 LLAMA_HEALTH=$(curl -s --max-time 3 "http://${LLAMA_IP}:8080/health" 2>/dev/null || echo "not_ready")
 if ! echo "$LLAMA_HEALTH" | grep -qi "ok\|status"; then
-  log_warn "llama.cpp is awaiting a model in /models. Skipping live 32K NIAH execution."
-  print_summary "[105] Long-Context NIAH & VRAM Benchmark (Dry-Run)"
+  log_warn "llama.cpp is awaiting a model in /opt/models. Skipping live 32K NIAH execution."
+  print_summary "[105] Long-Context NIAH & V-RAM Benchmark (Dry-Run)"
   exit 0
 fi
 
@@ -96,7 +96,7 @@ def sample_vram_gb():
         out = subprocess.check_output(["rocm-smi", "--showmeminfo", "vram", "--json"], stderr=subprocess.DEVNULL, text=True)
         d = json.loads(out)
         for card in d.values():
-            used = card.get("VRAM Total Used Memory (B)")
+            used = card.get("V-RAM Total Used Memory (B)")
             if used:
                 return f"{int(used)/(1024**3):.1f} GB"
     except Exception:
@@ -113,7 +113,7 @@ context_sizes = [4000, 8000, 16000, 32000]
 depths = [0.25, 0.50, 0.75]
 
 print(f"Target Model: {model_name}")
-print(f"{'Tokens(~)':<10} | {'Depth':<6} | {'Latency':<9} | {'VRAM Used':<10} | {'Recall Status'}")
+print(f"{'Tokens(~)':<10} | {'Depth':<6} | {'Latency':<9} | {'V-RAM Used':<10} | {'Recall Status'}")
 print("-" * 68)
 
 fails = 0
@@ -158,4 +158,4 @@ else
   log_fail "NIAH / 32K Context Stress Matrix had recall misses or errors."
 fi
 
-print_summary "[105] Long-Context Stress, NIAH & VRAM Benchmark"
+print_summary "[105] Long-Context Stress, NIAH & V-RAM Benchmark"

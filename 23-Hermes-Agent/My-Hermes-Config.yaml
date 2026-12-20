@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-hermes-config
+  namespace: hermes-agent
+data:
+  config.yaml: |
+    model:
+      default: "Swift-Qwen4-35B-A3B-Uncensored-Heretic_(UD-Q4_K_XL)"
+      provider: "custom"
+      base_url: "http://litellm-svc.litellm.svc:4000/v1"
+      api_key: "${HERMES_MODEL_API_KEY}"
+      api_mode: "chat_completions"
+    webapp:
+      enabled: true
+      host: "0.0.0.0"
+      port: 9120
+      public_url: "https://hermes.kung.nyc"
+    dashboard:
+      trusted_proxies:
+        - "10.42.0.0/16"
+        - "10.43.0.0/16"
+        - "127.0.0.1/32"
+        - "192.168.1.0/24"
+    tool_loop_guardrails:
+      non_interactive_hard_stop_enabled: false

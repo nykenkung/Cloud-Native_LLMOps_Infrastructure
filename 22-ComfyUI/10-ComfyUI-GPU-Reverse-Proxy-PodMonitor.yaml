@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: comfyui-gpu-proxy-pm
+  namespace: comfyui
+  labels:
+    release: lgtm-prometheus
+spec:
+  selector:
+    matchLabels:
+      app: comfyui
+  namespaceSelector:
+    matchNames:
+      - comfyui
+  podMetricsEndpoints:
+  - port: proxy-metrics
+    path: /metrics
+    interval: 15s
+    scrapeTimeout: 5s

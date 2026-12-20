@@ -1043,7 +1043,7 @@ data:
         return text
 
     def build_speech_segments(text: str, base_lang: str, max_chars: int = MAX_CHUNK_CHARS) -> list[SpeechSegment]:
-        """Main entry point called by app.py to clean, segment, route, and normalize input text."""
+        # Main entry point called by app.py to clean, segment, route, and normalize input text.
         if not RULES_ENABLED:
             raw = text.strip()
             return [SpeechSegment(raw, base_lang, 0.0)] if raw else []
@@ -1098,7 +1098,7 @@ data:
     def resolve_segment_voice(
         seg_lang: str, base_voice: str, base_lang: str, available_voices: set[str]
     ) -> tuple[str, str]:
-        """Route segment to matching language voice when auto_detect_lang_routing is ON."""
+        # Route segment to matching language voice when auto_detect_lang_routing is ON.
         if not is_rule_on("auto_detect_lang_routing") or seg_lang == base_lang:
             return base_voice, (base_lang if not is_rule_on("auto_detect_lang_routing") else seg_lang)
         alt_voice = LANG_DEFAULT_VOICE.get(seg_lang)
@@ -1192,7 +1192,7 @@ data:
         ja_g2p: Any,
         misaki_fn: Callable[[Any, str], Optional[str]],
     ) -> tuple[Optional[str], str]:
-        """Return (phonemes_or_None, fallback_text) for a segment."""
+        # Return (phonemes_or_None, fallback_text) for a segment.
         phonemes: Optional[str] = None
         if lang_code == "cmn" and zh_g2p is not None:
             phonemes = _phonemize_zh_with_letters(chunk, tts_engine, zh_g2p, misaki_fn)
@@ -1203,54 +1203,3 @@ data:
 
         fallback_text = _strip_spell_sentinels(chunk) if SPELL_OPEN in chunk else chunk
         return phonemes, fallback_text
-
-    # =============================================================================
-    # STUDIO UI HIGHLIGHT TOKENIZER & SENTINEL DISPLAY CLEANER
-    # =============================================================================
-    RE_EN_SENTINEL = re.compile(r"⟪EN:([^⟫]+)⟫")
-    RE_CJK_HL_TOKEN = re.compile(r"(?:[A-Za-z0-9]+|[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF])(?:[，。！？、：；,.!?;:]+)?")
-
-    def format_display_text(text: str) -> str:
-        """Convert internal IPA sentinels back into readable display text for UI highlighting."""
-        text = RE_SPELL_SENTINEL.sub(lambda m: "".join(m.group(1).split(":")), text)
-        text = RE_EN_SENTINEL.sub(r"\1", text)
-        return RE_WHITESPACE.sub(" ", text).strip()
-
-    def tokenize_segment_for_highlight(
-        text: str, lang_code: str, start_sec: float, end_sec: float, seg_idx: int, new_line: bool = False
-    ) -> list[dict[str, Any]]:
-        """Distribute exact segment audio duration across words (EN/Latin) or characters (ZH/JA)."""
-        is_cjk = lang_code in ("cmn", "ja")
-        raw_tokens = (RE_CJK_HL_TOKEN.findall(text) or [text]) if is_cjk else [w for w in text.split() if w]
-        if not raw_tokens:
-            return []
-
-        weights: list[float] = []
-        for tok in raw_tokens:
-            core_len = sum(1 for ch in tok if ch.isalnum())
-            w = max(1.0, float(core_len) if not is_cjk else max(1.0, core_len * 0.85))
-            if tok[-1] in ",，、:：":
-                w += 0.65
-            elif tok[-1] in ".。!！?？;；":
-                w += 0.9
-            weights.append(w)
-
-        total_w = sum(weights) or 1.0
-        dur = max(0.01, end_sec - start_sec)
-        cursor = start_sec
-        result: list[dict[str, Any]] = []
-
-        for i, (tok, w) in enumerate(zip(raw_tokens, weights)):
-            t_dur = dur * (w / total_w)
-            tok_end = end_sec if i == len(raw_tokens) - 1 else cursor + t_dur
-            result.append({
-                "text": tok,
-                "start": round(cursor, 3),
-                "end": round(tok_end, 3),
-                "lang": lang_code,
-                "seg_idx": seg_idx,
-                "new_line": new_line and i == 0,
-                "space_after": (not is_cjk) or (i == len(raw_tokens) - 1),
-            })
-            cursor = tok_end
-        return result

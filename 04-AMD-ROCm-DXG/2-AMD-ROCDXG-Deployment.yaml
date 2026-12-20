@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: amd-rocdxg-deploy
+  namespace: amd-rocdxg
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: amd-rocdxg-pod
+  template:
+    metadata:
+      labels:
+        app: amd-rocdxg-pod
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: amd-rocdxg-container
+        image: docker.io/rocm/pytorch:rocm7.2.4_ubuntu24.04_py3.12_pytorch_release_2.10.0
+        imagePullPolicy: IfNotPresent
+        command: ["sleep", "infinity"]
+        env:
+        - name: HSA_ENABLE_DXG_DETECTION
+          value: "1"
+        - name: LD_LIBRARY_PATH
+          value: "/usr/lib/wsl/lib:/opt/rocm/lib:/opt/rocm/lib64"
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "64Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+        volumeMounts:
+        - mountPath: /dev/dxg
+          name: dxg
+        - mountPath: /usr/lib/wsl/lib
+          name: wsl
+        - mountPath: /usr/lib/librocdxg.so
+          name: rocdxg
+          readOnly: true
+        - mountPath: /opt/models
+          name: models
+          readOnly: true
+        securityContext:
+          privileged: true
+          allowPrivilegeEscalation: true
+      volumes:
+      - hostPath:
+          path: /dev/dxg
+        name: dxg
+      - hostPath:
+          path: /usr/lib/wsl/lib
+        name: wsl
+      - hostPath:
+          path: /opt/rocm/lib/librocdxg.so
+          type: File
+        name: rocdxg
+      - hostPath:
+          path: /opt/models
+          type: DirectoryOrCreate
+        name: models

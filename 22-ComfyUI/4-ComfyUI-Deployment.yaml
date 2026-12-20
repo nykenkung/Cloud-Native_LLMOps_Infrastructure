@@ -1,0 +1,891 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: comfyui-deploy
+  namespace: comfyui
+  labels:
+    app: comfyui
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: comfyui
+  template:
+    metadata:
+      labels:
+        app: comfyui
+    spec:
+      serviceAccountName: comfyui-gpu-proxy-sa
+      terminationGracePeriodSeconds: 30
+      containers:
+      - name: comfyui
+        image: docker.io/rocm/pytorch:rocm7.2.4_ubuntu24.04_py3.12_pytorch_release_2.10.0
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+          - |
+            set -e
+            umask 0022
+            export PATH="/opt/comfyui/venv/bin:/opt/venv/bin:$PATH"
+            export PIP_CACHE_DIR="/opt/comfyui/pip-cache"
+            export GIT_PYTHON_REFRESH=quiet
+            mkdir -p /opt/comfyui/pip-cache /opt/comfyui/output /opt/comfyui/input /opt/comfyui/miopen_db /tmp/comfyui
+            chmod 755 /opt/comfyui/output /opt/comfyui/input
+            touch /opt/comfyui/.gpu_proxy_enabled /opt/comfyui/.autofree_enabled
+            chmod 644 /opt/comfyui/.gpu_proxy_enabled /opt/comfyui/.autofree_enabled
+
+            if ! command -v git >/dev/null 2>&1 || ! command -v ffmpeg >/dev/null 2>&1; then
+              export DEBIAN_FRONTEND=noninteractive
+              rm -rf /var/lib/apt/lists/*
+              apt-get clean
+              apt-get -o Acquire::ForceIPv4=true -o Acquire::http::No-Cache=true -o Acquire::BrokenProxy=true -o Acquire::http::Timeout=15 -o Acquire::Retries=5 update -y && \
+              apt-get -o Acquire::ForceIPv4=true -o Acquire::http::No-Cache=true -o Acquire::http::Timeout=15 -o Acquire::Retries=5 install -y --fix-missing --no-install-recommends \
+                git ffmpeg libgl1 libglib2.0-0 libxcb1 python3-venv python3-pip
+              rm -rf /var/lib/apt/lists/*
+            fi
+
+            if [ ! -f /opt/comfyui/venv/.ready_rocm_comfyui_v1 ]; then
+              if [ ! -d /opt/comfyui/ComfyUI/.git ]; then
+                rm -rf /opt/comfyui/ComfyUI
+                git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git /opt/comfyui/ComfyUI
+              fi
+
+              mkdir -p /opt/comfyui/ComfyUI/custom_nodes
+              if [ ! -d /opt/comfyui/ComfyUI/custom_nodes/ComfyUI-Manager/.git ]; then
+                git clone --depth 1 https://github.com/Comfy-Org/ComfyUI-Manager.git /opt/comfyui/ComfyUI/custom_nodes/ComfyUI-Manager
+              fi
+              if [ ! -d /opt/comfyui/ComfyUI/custom_nodes/ComfyUI-GGUF/.git ]; then
+                git clone --depth 1 https://github.com/city96/ComfyUI-GGUF.git /opt/comfyui/ComfyUI/custom_nodes/ComfyUI-GGUF
+              fi
+              if [ ! -d /opt/comfyui/ComfyUI/custom_nodes/ComfyUI-VideoHelperSuite/.git ]; then
+                git clone --depth 1 https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git /opt/comfyui/ComfyUI/custom_nodes/ComfyUI-VideoHelperSuite
+              fi
+
+              if [ ! -d /opt/comfyui/venv/bin ]; then
+                rm -rf /opt/comfyui/venv
+                /usr/bin/python3 -m venv --system-site-packages /opt/comfyui/venv
+              fi
+
+              # Preserve system ROCm PyTorch stack (torch/torchvision/torchaudio/triton); install remaining deps cleanly
+              grep -viE '^(torch|torchvision|torchaudio)([<>=!~].*)?$' /opt/comfyui/ComfyUI/requirements.txt > /tmp/comfy-reqs.txt
+              /opt/comfyui/venv/bin/pip install --no-cache-dir -r /tmp/comfy-reqs.txt
+              if [ -f /opt/comfyui/ComfyUI/manager_requirements.txt ]; then
+                /opt/comfyui/venv/bin/pip install --no-cache-dir -r /opt/comfyui/ComfyUI/manager_requirements.txt || true
+              fi
+              for req in /opt/comfyui/ComfyUI/custom_nodes/*/requirements.txt; do
+                [ -f "$req" ] || continue
+                grep -viE '^(torch|torchvision|torchaudio|opencv-python)([<>=!~].*)?$' "$req" > /tmp/node-reqs.txt || true
+                /opt/comfyui/venv/bin/pip install --no-cache-dir -r /tmp/node-reqs.txt || true
+              done
+              /opt/comfyui/venv/bin/pip uninstall -y opencv-python >/dev/null 2>&1 || true
+              /opt/comfyui/venv/bin/pip install --no-cache-dir opencv-python-headless
+              rm -f /tmp/comfy-reqs.txt /tmp/node-reqs.txt
+
+              touch /opt/comfyui/venv/.ready_rocm_comfyui_v1
+            fi
+
+            # Bridge ROCm container /opt/venv site-packages into /opt/comfyui/venv cleanly
+            VENV_SITE="/opt/comfyui/venv/lib/python3.12/site-packages"
+            if [ -d /opt/venv/lib/python3.12/site-packages ]; then
+              echo "/opt/venv/lib/python3.12/site-packages" > "$VENV_SITE/00_rocm_venv.pth"
+            else
+              rm -f "$VENV_SITE/00_rocm_venv.pth"
+            fi
+
+            # Install ComfyUI-MultiUser dependencies even after .ready_rocm_comfyui_v1 exists
+            MULTIUSER_DIR="/opt/comfyui/ComfyUI/custom_nodes/ComfyUI-MultiUser"
+            if [ -d "$MULTIUSER_DIR" ]; then
+              if [ -f "$MULTIUSER_DIR/requirements.txt" ] && [ ! -f /opt/comfyui/venv/.ready_multiuser_v1 ]; then
+                grep -viE '^(torch|torchvision|torchaudio|opencv-python)([<>=!~].*)?$' "$MULTIUSER_DIR/requirements.txt" > /tmp/multiuser-reqs.txt || true
+                /opt/comfyui/venv/bin/pip install --no-cache-dir -r /tmp/multiuser-reqs.txt || true
+                rm -f /tmp/multiuser-reqs.txt
+                touch /opt/comfyui/venv/.ready_multiuser_v1
+              fi
+            fi
+
+            # Wait for PostgreSQL (CNPG) before launching ComfyUI-MultiUser
+            if [ -n "${DATABASE_URL:-}" ]; then
+              /opt/comfyui/venv/bin/python - <<'PYEOF'
+            import os, socket, time
+            from urllib.parse import urlparse
+            u = urlparse(os.environ["DATABASE_URL"])
+            host = u.hostname or "comfyui-postgres-rw.comfyui.svc.cluster.local"
+            port = u.port or 5432
+            deadline = time.time() + 120
+            while time.time() < deadline:
+                try:
+                    with socket.create_connection((host, port), timeout=3):
+                        print(f"[DB] Reachable {host}:{port}", flush=True)
+                        break
+                except OSError:
+                    time.sleep(2)
+            else:
+                print(f"[WARN] DB {host}:{port} not reachable within 120s", flush=True)
+            PYEOF
+            fi
+
+            # Write ROCm DXG Optimization Launcher (Synchronous Runtime Monkey Patches / ComfyUI Post-Init Patches):
+            # DynamicVRAM DXG 40 GiB Cap: _capped_init_devices / torch.cuda.mem_get_info
+            # Pinned H2D Staging (Fast H2D Transfer): torch.Tensor.to / torch.Tensor.copy_
+            # Conv3d (T=1) Fast Path: torch.nn.functional.conv3d
+            # HIP RoPE Contiguous Guard: comfy_kitchen.backends.hip._rope_rows
+            # AOTriton Safe SDPA (AOTriton Flash/Efficient SDPA): torch.nn.functional.scaled_dot_product_attention
+            # Safetensors Metadata MMAP Release: comfy.utils.load_torch_file
+            # Gemma4 BF16 Text Encoder (Gemma4 BF16 Upcast Bypass): Gemma4Transformer.forward
+            # ComfyUI SDPA Backend Priority Override: comfy.ops.SDPA_BACKEND_PRIORITY
+            # Comfy Kitchen INT8 Attention (Safe ck_attention INT8 Guard): comfy.ldm.modules.attention.attention_comfy_kitchen_int8
+            # Idle Watchdog (10 min idle/unresponsive -> /free + malloc_trim(0))
+            # Graceful Exit Cleanup (SIGTERM / SIGINT / atexit)
+            cat << 'PYEOF' > /opt/comfyui/launch_comfyui.py
+            import atexit
+            import ctypes
+            import gc
+            import json
+            import os
+            import runpy
+            import signal
+            import sys
+            import threading
+            import time
+            import urllib.request
+            import torch
+            import torch.nn.functional as F
+
+            # Cap reported DXG VRAM to practical stability ceiling (~43.5-45 GiB limit with autoMemoryReclaim=dropCache)
+            _DXG_VRAM_CAP = 40 * 1024 ** 3
+            _orig_mem_get_info = torch.cuda.mem_get_info
+
+            def _dxg_real_total(device=0):
+                _, real_total = _orig_mem_get_info(device)
+                return real_total
+
+            # Warm HIP driver before comfy_aimdo.control.init() so libamdhip64.so is already loaded
+            if torch.cuda.is_available():
+                torch.empty((1,), device="cuda")
+
+            import comfy_aimdo.control as _aimdo_ctrl
+            _aimdo_ctrl.init()
+            _orig_init_devices = _aimdo_ctrl.init_devices
+
+            def _capped_init_devices(device_ids):
+                # Clamp DynamicVRAM (aimdo) budget to _DXG_VRAM_CAP regardless of inflated mem_get_info
+                adjusted = []
+                for item in device_ids:
+                    dev_id, headroom = item if isinstance(item, tuple) else (item, 0)
+                    dxg_pad = max(0, _dxg_real_total(dev_id) - _DXG_VRAM_CAP)
+                    adjusted.append((dev_id, max(int(headroom), dxg_pad)))
+                return _orig_init_devices(adjusted)
+
+            def _capped_mem_get_info(device=None):
+                # Report safe DXG VRAM ceiling (40 GiB) instead of inflated WDDM ~100-110 GiB
+                free, total = _orig_mem_get_info(device)
+                try:
+                    aimdo_used = _aimdo_ctrl.get_total_vram_usage()
+                except Exception:
+                    aimdo_used = 0
+                res = torch.cuda.memory_reserved(device) if device is not None else torch.cuda.memory_reserved()
+                used = max(res, aimdo_used)
+                capped_total = min(total, _DXG_VRAM_CAP)
+                capped_free = min(free, max(0, capped_total - used))
+                return capped_free, capped_total
+
+            _aimdo_ctrl.init_devices = _capped_init_devices
+
+            _orig_to = torch.Tensor.to
+            _orig_copy_ = torch.Tensor.copy_
+            _lock = threading.Lock()
+            _CHUNK_BYTES = 256 * 1024 * 1024
+            _stage_buf = None
+
+            def _get_stage_buf():
+                # Allocate a reusable 256MB pinned CPU staging buffer for fast DXG H2D transfers
+                global _stage_buf
+                if _stage_buf is None:
+                    _stage_buf = torch.empty((_CHUNK_BYTES,), dtype=torch.uint8, pin_memory=True)
+                return _stage_buf
+
+            def _fast_h2d_to(self, *args, **kwargs):
+                # Stage unpinned CPU-to-CUDA tensor transfers through pinned memory (~70 GB/s vs ~12.7 GB/s)
+                target_dev = kwargs.get("device", None)
+                target_dtype = kwargs.get("dtype", None)
+                if len(args) > 0 and isinstance(args[0], (torch.device, str)):
+                    target_dev = args[0]
+                    if len(args) > 1 and isinstance(args[1], torch.dtype):
+                        target_dtype = args[1]
+                elif len(args) > 0 and isinstance(args[0], torch.dtype):
+                    target_dtype = args[0]
+                elif len(args) > 0 and isinstance(args[0], torch.Tensor):
+                    target_dev = args[0].device
+                    target_dtype = args[0].dtype
+
+                if (
+                    target_dev is not None
+                    and str(target_dev).startswith("cuda")
+                    and self.device.type == "cpu"
+                    and not self.is_pinned()
+                    and self.numel() > 0
+                    and type(self) in (torch.Tensor, torch.nn.Parameter)
+                    and not self.is_sparse
+                    and "memory_format" not in kwargs
+                ):
+                    is_param = isinstance(self, torch.nn.Parameter)
+                    req_grad = self.requires_grad if is_param else False
+                    raw = self.data if is_param else self
+                    src = raw.contiguous() if not raw.is_contiguous() else raw
+                    nbytes = src.numel() * src.element_size()
+                    src_u8 = src.view(-1).view(torch.uint8) if src.dtype != torch.uint8 else src.view(-1)
+                    with _lock:
+                        buf = _get_stage_buf()
+                        if nbytes <= _CHUNK_BYTES:
+                            _orig_copy_(buf[:nbytes], src_u8)
+                            gpu_u8 = _orig_to(buf[:nbytes], device=target_dev, non_blocking=False)
+                        else:
+                            gpu_u8 = torch.empty((nbytes,), dtype=torch.uint8, device=target_dev)
+                            for off in range(0, nbytes, _CHUNK_BYTES):
+                                end = min(off + _CHUNK_BYTES, nbytes)
+                                cnt = end - off
+                                _orig_copy_(buf[:cnt], src_u8[off:end])
+                                _orig_copy_(gpu_u8[off:end], buf[:cnt], non_blocking=False)
+                            torch.cuda.synchronize(target_dev)
+                    gpu_t = gpu_u8.view(src.dtype).view(src.shape)
+                    if target_dtype is not None and target_dtype != src.dtype:
+                        gpu_t = _orig_to(gpu_t, dtype=target_dtype)
+                    return torch.nn.Parameter(gpu_t, requires_grad=req_grad) if is_param else gpu_t
+                return _orig_to(self, *args, **kwargs)
+
+            def _fast_h2d_copy_(self, src, non_blocking=False):
+                # Stage unpinned CPU->CUDA in-place copy_ calls through pinned staging memory
+                if (
+                    self.device.type == "cuda"
+                    and isinstance(src, torch.Tensor)
+                    and src.device.type == "cpu"
+                    and not src.is_pinned()
+                    and src.numel() > 0
+                    and type(self) in (torch.Tensor, torch.nn.Parameter)
+                    and type(src) in (torch.Tensor, torch.nn.Parameter)
+                    and not self.is_sparse
+                    and not src.is_sparse
+                    and self.shape == src.shape
+                    and self.is_contiguous()
+                ):
+                    c_src = src.contiguous() if not src.is_contiguous() else src
+                    if self.dtype == c_src.dtype:
+                        nbytes = c_src.numel() * c_src.element_size()
+                        src_u8 = c_src.view(-1).view(torch.uint8) if c_src.dtype != torch.uint8 else c_src.view(-1)
+                        dst_u8 = self.view(-1).view(torch.uint8) if self.dtype != torch.uint8 else self.view(-1)
+                        with _lock:
+                            buf = _get_stage_buf()
+                            for off in range(0, nbytes, _CHUNK_BYTES):
+                                end = min(off + _CHUNK_BYTES, nbytes)
+                                cnt = end - off
+                                _orig_copy_(buf[:cnt], src_u8[off:end])
+                                _orig_copy_(dst_u8[off:end], buf[:cnt], non_blocking=False)
+                            torch.cuda.synchronize(self.device)
+                        return self
+                    gpu_src = _fast_h2d_to(c_src, device=self.device)
+                    return _orig_copy_(self, gpu_src, non_blocking=non_blocking)
+                return _orig_copy_(self, src, non_blocking=non_blocking)
+
+            _orig_conv3d = F.conv3d
+            def _fast_conv3d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
+                # Lower singleton-T (T=1) Conv3d ops to fast Conv2d for MIOpen acceleration
+                if not isinstance(padding, str):
+                    s = (stride, stride, stride) if isinstance(stride, int) else tuple(stride)
+                    p = (padding, padding, padding) if isinstance(padding, int) else tuple(padding)
+                    d = (dilation, dilation, dilation) if isinstance(dilation, int) else tuple(dilation)
+                    if (
+                        len(s) == 3 and len(p) == 3 and len(d) == 3
+                        and input.ndim == 5 and input.shape[2] == 1 and weight.shape[2] == 1
+                        and p[0] == 0 and s[0] == 1 and d[0] == 1
+                    ):
+                        return F.conv2d(
+                            input.squeeze(2), weight.squeeze(2), bias,
+                            stride=s[1:], padding=p[1:], dilation=d[1:], groups=groups
+                        ).unsqueeze(2)
+                return _orig_conv3d(input, weight, bias, stride=stride, padding=padding, dilation=dilation, groups=groups)
+
+            torch.Tensor.to = _fast_h2d_to
+            torch.Tensor.copy_ = _fast_h2d_copy_
+            F.conv3d = _fast_conv3d
+            torch.cuda.mem_get_info = _capped_mem_get_info
+
+            import comfy_kitchen.backends.hip as ck_hip
+            def _safe_rope_rows(q, k):
+                # Ensure non-contiguous GQA Q/K views are contiguous before comfy_kitchen HIP RoPE
+                return (
+                    q if q.is_contiguous() else q.contiguous(),
+                    None if k is None else (k if k.is_contiguous() else k.contiguous()),
+                )
+            ck_hip._rope_rows = _safe_rope_rows
+
+            from torch.nn.attention import SDPBackend, sdpa_kernel
+            torch.backends.cuda.enable_math_sdp(False)
+            torch.backends.cudnn.benchmark = True
+            _orig_sdpa = F.scaled_dot_product_attention
+
+            def _safe_sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, enable_gqa=False):
+                # Force fast AOTriton Flash/Efficient SDPA (head_dim <= 256) and avoid C++ MATH fallback/warnings
+                kw = {"scale": scale} if scale is not None else {}
+                # gfx11 AOTriton kernels only support head_dim <= 256, and FlashAttention rejects non-null attn_mask
+                if query.shape[-1] <= 256:
+                    backends = [SDPBackend.EFFICIENT_ATTENTION] if attn_mask is not None else [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
+                    try:
+                        with sdpa_kernel(backends):
+                            return _orig_sdpa(
+                                query, key, value,
+                                attn_mask=attn_mask, dropout_p=dropout_p,
+                                is_causal=is_causal, enable_gqa=enable_gqa, **kw
+                            )
+                    except RuntimeError as e:
+                        if "No available kernel" not in str(e):
+                            raise
+                        if enable_gqa and query.shape[-3] != key.shape[-3]:
+                            rep = query.shape[-3] // key.shape[-3]
+                            key = key.repeat_interleave(rep, dim=-3)
+                            value = value.repeat_interleave(rep, dim=-3)
+                            try:
+                                with sdpa_kernel(backends):
+                                    return _orig_sdpa(
+                                        query, key, value,
+                                        attn_mask=attn_mask, dropout_p=dropout_p,
+                                        is_causal=is_causal, **kw
+                                    )
+                            except RuntimeError as e2:
+                                if "No available kernel" not in str(e2):
+                                    raise
+                elif enable_gqa and query.shape[-3] != key.shape[-3]:
+                    rep = query.shape[-3] // key.shape[-3]
+                    key = key.repeat_interleave(rep, dim=-3)
+                    value = value.repeat_interleave(rep, dim=-3)
+                sc = scale if scale is not None else (query.shape[-1] ** -0.5)
+                attn = torch.matmul(query, key.transpose(-2, -1)) * sc
+                if is_causal:
+                    cm = torch.triu(
+                        torch.ones((query.shape[-2], key.shape[-2]), device=query.device, dtype=torch.bool),
+                        diagonal=1,
+                    )
+                    attn = attn.masked_fill(cm, float("-inf"))
+                if attn_mask is not None:
+                    attn = attn.masked_fill(~attn_mask, float("-inf")) if attn_mask.dtype == torch.bool else (attn + attn_mask)
+                attn = torch.softmax(attn.float(), dim=-1).to(query.dtype)
+                return torch.matmul(attn, value)
+
+            F.scaled_dot_product_attention = _safe_sdpa
+            torch.nn.functional.scaled_dot_product_attention = _safe_sdpa
+
+            os.chdir("/opt/comfyui/ComfyUI")
+            sys.path.insert(0, "/opt/comfyui/ComfyUI")
+            import comfy.options
+            comfy.options.enable_args_parsing()
+            from comfy.cli_args import args as _comfy_args
+
+            # Synchronous ComfyUI Monkey Patches (guaranteed active before main.py runs)
+            import comfy.utils
+            _META_TENSOR_KEYS = frozenset(("tokenizer_json", "spiece_model"))
+            _orig_load_torch_file = comfy.utils.load_torch_file
+
+            def _clean_load_torch_file(*args, **kwargs):
+                # Clone small CPU metadata tensors so safetensors/ModelMMAP files (e.g. Gemma-4-12B) unmap promptly
+                res = _orig_load_torch_file(*args, **kwargs)
+                sd = res[0] if isinstance(res, tuple) else res
+                if isinstance(sd, dict):
+                    for k in list(sd.keys()):
+                        if k in _META_TENSOR_KEYS or k.startswith("hf_asset__"):
+                            t = sd[k]
+                            if isinstance(t, torch.Tensor) and t.device.type == "cpu":
+                                sd[k] = t.clone()
+                return res
+
+            comfy.utils.load_torch_file = _clean_load_torch_file
+
+            if _comfy_args.bf16_text_enc:
+                import comfy.model_management as _mm
+                import comfy.text_encoders.gemma4 as _g4
+                _orig_g4_fwd = _g4.Gemma4Transformer.forward
+
+                def _bf16_g4_fwd(self, x, attention_mask=None, embeds=None, *fargs, dtype=None, **fkwargs):
+                    # Avoid sd1_clip's hardcoded FP32 upcast on Gemma-4-12B under --bf16-text-enc (~15.6x faster)
+                    dev = embeds.device if embeds is not None else (x.device if isinstance(x, torch.Tensor) else _mm.get_torch_device())
+                    if _mm.should_use_bf16(dev):
+                        if embeds is not None and embeds.dtype == torch.float32:
+                            embeds = embeds.to(torch.bfloat16)
+                        if dtype == torch.float32:
+                            dtype = torch.bfloat16
+                    return _orig_g4_fwd(self, x, attention_mask=attention_mask, embeds=embeds, *fargs, dtype=dtype, **fkwargs)
+
+                _g4.Gemma4Transformer.forward = _bf16_g4_fwd
+
+            import comfy.ops
+            if hasattr(comfy.ops, "SDPA_BACKEND_PRIORITY"):
+                comfy.ops.SDPA_BACKEND_PRIORITY = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
+
+            if getattr(_comfy_args, "use_ck_attention", False):
+                import comfy.ldm.modules.attention as _attn
+                _orig_ck_attn = _attn.attention_comfy_kitchen_int8
+                _orig_ck_container = _orig_ck_attn.container_function
+
+                def _can_use_ck_int8(q_in, heads, kw):
+                    qt = q_in.peek() if isinstance(q_in, _attn.AttentionTensorContainer) else q_in
+                    if qt.device.type != "cuda" or qt.dtype not in (torch.bfloat16, torch.float16):
+                        return False
+                    if kw.get("low_precision_attention", True) is False:
+                        return False
+                    skip = kw.get("skip_reshape", False)
+                    dh = qt.shape[-1] if skip else (qt.shape[-1] // heads)
+                    ql = qt.shape[2] if skip else qt.shape[1]
+                    return (1 <= dh <= 256) and (ql >= 128)
+
+                def _safe_ck_attn(*a, **kw):
+                    q_arg = kw["q"] if "q" in kw else a[0]
+                    h_arg = kw["heads"] if "heads" in kw else a[3]
+                    if _can_use_ck_int8(q_arg, h_arg, kw):
+                        return _orig_ck_attn(*a, **kw)
+                    return _attn.attention_pytorch(*a, **kw)
+
+                def _safe_ck_container(q, k, v, heads, *a, **kw):
+                    if _can_use_ck_int8(q, heads, kw):
+                        return _orig_ck_container(q, k, v, heads, *a, **kw)
+                    pt_cf = getattr(_attn.attention_pytorch, "container_function", None)
+                    if pt_cf is not None:
+                        return pt_cf(q, k, v, heads, *a, **kw)
+                    return _attn.attention_pytorch(q.take(), k.take(), v.take(), heads, *a, **kw)
+
+                _safe_ck_attn.container_function = _safe_ck_container
+                _attn.attention_comfy_kitchen_int8 = _safe_ck_attn
+                _attn.optimized_attention = _safe_ck_attn
+                _attn.optimized_attention_masked = _safe_ck_attn
+                _attn.REGISTERED_ATTENTION_FUNCTIONS["comfy_kitchen_int8"] = _safe_ck_attn
+
+            # Idle Watchdog (10 min idle/unresponsive -> /free + malloc_trim(0)) + Graceful Exit
+            _IDLE_TIMEOUT = int(os.environ.get("COMFYUI_IDLE_UNLOAD_SECONDS", "615"))
+            _POLL_INTERVAL = max(5, int(os.environ.get("COMFYUI_WATCHDOG_POLL_SECONDS", "15")))
+            _FLAG_FILE = os.environ.get("COMFYUI_AUTOFREE_FLAG_FILE", "/opt/comfyui/.autofree_enabled")
+            _API_TOKEN = os.environ.get("MULTIUSER_API_TOKEN", "").strip()
+            _COMFY_PORT = int(os.environ.get("COMFYUI_PORT", "8188"))
+            _BASE_URL = f"http://127.0.0.1:{_COMFY_PORT}"
+            _cleanup_lock = threading.Lock()
+            _stop_watchdog = threading.Event()
+            _exit_cleaned = False
+
+            try:
+                _libc = ctypes.CDLL("libc.so.6")
+                _libc.malloc_trim.argtypes = [ctypes.c_size_t]
+                _libc.malloc_trim.restype = ctypes.c_int
+            except Exception:
+                _libc = None
+
+            def _malloc_trim():
+                if _libc is not None:
+                    try:
+                        _libc.malloc_trim(0)
+                    except Exception:
+                        pass
+
+            def _is_autofree_enabled():
+                # Live-read /opt/comfyui/.autofree_enabled synced with 98-Enable-LLM-On-Off.sh [0]
+                try:
+                    with open(_FLAG_FILE, "r", encoding="utf-8") as f:
+                        val = f.read().strip()
+                    return val != "0"
+                except FileNotFoundError:
+                    return True
+                except Exception:
+                    return True
+
+            def _auth_headers(extra=None):
+                h = dict(extra or {})
+                if _API_TOKEN:
+                    h["Authorization"] = f"Bearer {_API_TOKEN}"
+                return h
+
+            def _reclaim_memory(direct_unload=False):
+                # Release PyTorch HIP cache, Python GC garbage, and glibc heap arenas
+                with _cleanup_lock:
+                    if direct_unload:
+                        try:
+                            import comfy.model_management as _mm
+                            _mm.unload_all_models()
+                            _mm.soft_empty_cache(force=True)
+                        except Exception as e:
+                            print(f"[WATCHDOG] direct unload warning: {e}", flush=True)
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        try:
+                            torch.cuda.empty_cache()
+                            torch.cuda.ipc_collect()
+                        except Exception:
+                            pass
+                    _malloc_trim()
+
+            def _call_free_api(timeout=10):
+                # Trigger ComfyUI's thread-safe /free endpoint to unload VRAM & CPU caches
+                req = urllib.request.Request(
+                    f"{_BASE_URL}/free",
+                    data=b'{"unload_models": true, "free_memory": true}',
+                    headers=_auth_headers({"Content-Type": "application/json"}),
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    resp.read()
+
+            def _get_json(path, timeout=5):
+                req = urllib.request.Request(f"{_BASE_URL}{path}", headers=_auth_headers())
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+
+            def _get_vram_used_bytes():
+                try:
+                    aimdo_used = _aimdo_ctrl.get_total_vram_usage()
+                except Exception:
+                    aimdo_used = 0
+                try:
+                    res = torch.cuda.memory_reserved() if torch.cuda.is_available() else 0
+                except Exception:
+                    res = 0
+                return max(aimdo_used, res)
+
+            def _idle_watchdog_loop():
+                server_ready = False
+                last_active = time.monotonic()
+                unresponsive_since = None
+                last_prompt_id = None
+                unloaded_for_idle = False
+                unloaded_for_hang = False
+                prev_enabled = None
+
+                while not _stop_watchdog.wait(_POLL_INTERVAL):
+                    now = time.monotonic()
+                    enabled = _is_autofree_enabled()
+                    if prev_enabled is None:
+                        prev_enabled = enabled
+                    elif enabled != prev_enabled:
+                        prev_enabled = enabled
+                        last_active = now
+                        unresponsive_since = None
+                        unloaded_for_idle = False
+                        unloaded_for_hang = False
+                        state_txt = "ENABLED" if enabled else "PAUSED"
+                        print(f"[WATCHDOG] Auto-free {state_txt} via {_FLAG_FILE}", flush=True)
+
+                    if not enabled:
+                        continue
+
+                    try:
+                        q_data = _get_json("/queue", timeout=5)
+                        if not server_ready:
+                            server_ready = True
+                            last_active = now
+                            print(
+                                f"[WATCHDOG] Active (idle_timeout={_IDLE_TIMEOUT}s, poll={_POLL_INTERVAL}s, flag={_FLAG_FILE})",
+                                flush=True,
+                            )
+                        unresponsive_since = None
+                        unloaded_for_hang = False
+
+                        running = q_data.get("queue_running") or []
+                        pending = q_data.get("queue_pending") or []
+                        if running or pending:
+                            last_active = now
+                            unloaded_for_idle = False
+                            continue
+
+                        # Catch fast jobs (e.g. 15s Z-Image-Turbo) that finish between polls
+                        try:
+                            hist = _get_json("/history?max_items=1", timeout=5)
+                            latest_id = next(iter(hist.keys()), None) if isinstance(hist, dict) else None
+                            if latest_id is not None and latest_id != last_prompt_id:
+                                last_prompt_id = latest_id
+                                last_active = now
+                                unloaded_for_idle = False
+                                continue
+                        except Exception:
+                            pass
+
+                        # Detect models loaded outside queue (>512 MiB resident VRAM)
+                        if unloaded_for_idle and _get_vram_used_bytes() > 512 * 1024 * 1024:
+                            last_active = now
+                            unloaded_for_idle = False
+                            continue
+
+                        if not unloaded_for_idle and (now - last_active) >= _IDLE_TIMEOUT:
+                            print(
+                                f"[WATCHDOG] Idle for {int(now - last_active)}s; calling /free + malloc_trim(0)...",
+                                flush=True,
+                            )
+                            try:
+                                _call_free_api(timeout=10)
+                                time.sleep(2.0)
+                                _reclaim_memory(direct_unload=False)
+                                unloaded_for_idle = True
+                                print(
+                                    f"[WATCHDOG] Idle cleanup complete (VRAM ~{_get_vram_used_bytes() / 1024**3:.2f} GiB).",
+                                    flush=True,
+                                )
+                            except Exception as e:
+                                print(f"[WATCHDOG] /free failed ({e}); falling back to direct unload.", flush=True)
+                                _reclaim_memory(direct_unload=True)
+                                unloaded_for_idle = True
+                    except Exception:
+                        if not server_ready:
+                            continue
+                        if unresponsive_since is None:
+                            unresponsive_since = now
+                        elif not unloaded_for_hang and (now - unresponsive_since) >= _IDLE_TIMEOUT:
+                            print(
+                                f"[WATCHDOG] ComfyUI HTTP unresponsive for {int(now - unresponsive_since)}s; "
+                                "forcing direct unload + malloc_trim(0)...",
+                                flush=True,
+                            )
+                            _reclaim_memory(direct_unload=True)
+                            unloaded_for_hang = True
+
+            def _cleanup_on_exit():
+                global _exit_cleaned
+                if _exit_cleaned:
+                    return
+                _exit_cleaned = True
+                _stop_watchdog.set()
+                print("[WATCHDOG] ComfyUI exiting; releasing VRAM + calling malloc_trim(0)...", flush=True)
+                try:
+                    _call_free_api(timeout=2)
+                except Exception:
+                    pass
+                _reclaim_memory(direct_unload=True)
+
+            def _handle_shutdown_signal(signum, frame):
+                raise SystemExit(0)
+
+            signal.signal(signal.SIGTERM, _handle_shutdown_signal)
+            signal.signal(signal.SIGINT, _handle_shutdown_signal)
+            atexit.register(_cleanup_on_exit)
+
+            if _IDLE_TIMEOUT > 0:
+                threading.Thread(target=_idle_watchdog_loop, name="comfyui-idle-watchdog", daemon=True).start()
+
+            sys.argv[0] = "/opt/comfyui/ComfyUI/main.py"
+            try:
+                runpy.run_path("/opt/comfyui/ComfyUI/main.py", run_name="__main__")
+            finally:
+                _cleanup_on_exit()
+            PYEOF
+
+            # Sync model symlinks cleanly from my-comfyui-config (/etc/comfyui/models.conf)
+            M_ROOT="/opt/comfyui/ComfyUI/models"
+            mkdir -p "$M_ROOT/diffusion_models" "$M_ROOT/text_encoders" "$M_ROOT/vae" "$M_ROOT/loras" "$M_ROOT/latent_upscale_models" "$M_ROOT/checkpoints" "$M_ROOT/clip"
+            # Remove old symlinks so removed models do not linger in UI dropdowns
+            find "$M_ROOT" -maxdepth 2 -type l -delete
+
+            if [ -f /etc/comfyui/models.conf ]; then
+              while IFS='|' read -r dst_subdir src || [ -n "$dst_subdir" ]; do
+                # Strip Windows CR and surrounding whitespace
+                dst_subdir="${dst_subdir%$'\r'}"
+                src="${src%$'\r'}"
+                dst_subdir="$(echo "$dst_subdir" | xargs)"
+                [[ -z "$dst_subdir" || "$dst_subdir" =~ ^# ]] && continue
+                mkdir -p "$M_ROOT/$dst_subdir"
+                if [ -f "$src" ]; then
+                  ln -sfn "$src" "$M_ROOT/$dst_subdir/$(basename "$src")"
+                  echo "[OK] Linked $dst_subdir/$(basename "$src")"
+                else
+                  echo "[WARN] Model file not found: $src" >&2
+                fi
+              done < /etc/comfyui/models.conf
+            fi
+
+            exec /opt/comfyui/venv/bin/python -u /opt/comfyui/launch_comfyui.py \
+              --listen 0.0.0.0 \
+              --port 8188 \
+              --multi-user \
+              --use-ck-attention \
+              --enable-dynamic-vram \
+              --reserve-vram 1.0 \
+              --disable-pinned-memory \
+              --bf16-text-enc \
+              --fast autotune \
+              --enable-manager \
+              --preview-method auto \
+              --output-directory /opt/comfyui/output \
+              --input-directory /opt/comfyui/input \
+              --temp-directory /tmp/comfyui
+        ports:
+        - name: http
+          containerPort: 8188
+          protocol: TCP
+        envFrom:
+        - secretRef:
+            name: my-comfyui-secret
+        env:
+        # ROCm / WSL DXG Runtime (native gfx1151, no HSA_OVERRIDE_GFX_VERSION, no broken rocdxg 10.2)
+        - name: HSA_ENABLE_DXG_DETECTION
+          value: "1"
+        - name: HSA_ENABLE_SDMA
+          value: "1"
+        - name: LD_LIBRARY_PATH
+          value: "/usr/lib/wsl/lib:/opt/rocm/lib:/opt/rocm/lib64"
+        # GPU Memory & HIP Allocator
+        - name: GPU_MAX_HEAP_SIZE
+          value: "90"
+        - name: GPU_MAX_ALLOC_PERCENT
+          value: "90"
+        - name: PYTORCH_HIP_ALLOC_CONF
+          value: "garbage_collection_threshold:0.45,max_split_size_mb:512"
+        # Kernel & Attention Acceleration
+        - name: ROCBLAS_USE_HIPBLASLT
+          value: "1"
+        - name: TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL
+          value: "1"
+        - name: FLASH_ATTENTION_TRITON_AMD_ENABLE
+          value: "FALSE"
+        - name: PYTORCH_TUNABLEOP_ENABLED
+          value: "0"
+        - name: MIOPEN_FIND_MODE
+          value: "FAST"
+        - name: MIOPEN_USER_DB_PATH
+          value: "/opt/comfyui/miopen_db"
+        # CPU Threading & Idle Memory Watchdog
+        - name: OMP_NUM_THREADS
+          value: "12"
+        - name: COMFYUI_IDLE_UNLOAD_SECONDS
+          value: "615"
+        - name: COMFYUI_WATCHDOG_POLL_SECONDS
+          value: "15"
+        - name: COMFYUI_AUTOFREE_FLAG_FILE
+          value: "/opt/comfyui/.autofree_enabled"
+        # PostgreSQL (CNPG) for ComfyUI-MultiUser
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: my-comfyui-postgres-secret
+              key: username
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: my-comfyui-postgres-secret
+              key: password
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: my-comfyui-postgres-secret
+              key: DATABASE_URL
+        volumeMounts:
+        - name: dxg
+          mountPath: /dev/dxg
+        - name: wsl-lib
+          mountPath: /usr/lib/wsl/lib
+        - name: rocdxg
+          mountPath: /usr/lib/librocdxg.so
+          readOnly: true
+        - name: models
+          mountPath: /opt/models
+          readOnly: true
+        - name: comfyui-state
+          mountPath: /opt/comfyui
+        - name: my-comfyui-config
+          mountPath: /etc/comfyui
+          readOnly: true
+        startupProbe:
+          httpGet:
+            path: /system_stats
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /system_stats
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 6
+        livenessProbe:
+          httpGet:
+            path: /system_stats
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+          limits:
+            cpu: "24"
+            memory: "64Gi"
+        securityContext:
+          privileged: true
+          allowPrivilegeEscalation: true
+
+      - name: gpu-proxy
+        image: docker.io/library/python:3.12-slim-bookworm
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "-c"]
+        args:
+          - |
+            set -e
+            if [ ! -x /opt/comfyui/proxy-venv/bin/python ]; then
+              python3 -m venv /opt/comfyui/proxy-venv
+              /opt/comfyui/proxy-venv/bin/pip install --no-cache-dir aiohttp
+            fi
+            exec /opt/comfyui/proxy-venv/bin/python -u /etc/gpu-proxy/ComfyUI-GPU-Reverse-Proxy.py
+        ports:
+        - name: proxy-http
+          containerPort: 8189
+          protocol: TCP
+        - name: proxy-metrics
+          containerPort: 9189
+          protocol: TCP
+        securityContext:
+          allowPrivilegeEscalation: false
+        envFrom:
+        - secretRef:
+            name: my-comfyui-secret
+        volumeMounts:
+        - name: comfyui-state
+          mountPath: /opt/comfyui
+        - name: gpu-proxy
+          mountPath: /etc/gpu-proxy
+          readOnly: true
+        readinessProbe:
+          tcpSocket:
+            port: proxy-http
+          initialDelaySeconds: 3
+          periodSeconds: 5
+          failureThreshold: 12
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "64Mi"
+          limits:
+            cpu: "500m"
+            memory: "256Mi"
+
+      volumes:
+      - name: dxg
+        hostPath:
+          path: /dev/dxg
+      - name: wsl-lib
+        hostPath:
+          path: /usr/lib/wsl/lib
+      - name: rocdxg
+        hostPath:
+          path: /opt/rocm/lib/librocdxg.so
+          type: File
+      - name: models
+        hostPath:
+          path: /opt/models
+          type: DirectoryOrCreate
+      - name: comfyui-state
+        hostPath:
+          path: /opt/comfyui
+          type: DirectoryOrCreate
+      - name: my-comfyui-config
+        configMap:
+          name: my-comfyui-config
+      - name: gpu-proxy
+        configMap:
+          name: my-comfyui-gpu-proxy-config

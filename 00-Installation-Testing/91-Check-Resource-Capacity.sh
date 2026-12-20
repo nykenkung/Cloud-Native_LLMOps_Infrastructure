@@ -131,4 +131,11 @@ pvc_pct = (pvc_used_gb / pvc_cap_gi * 100.0) if pvc_cap_gi else 0.0
 print("")
 print(f" [Storage - PVCs ]  Local-Path Used: {pvc_used_gb:.2f} GB / PVC Provisioned: {pvc_cap_gi:.2f} GB ({pvc_pct:.1f}%)")
 print(f" [Storage - Disk ]  RootFS Used: {disk_used_gb:.1f} GB / Total Capacity: {disk_total_gb:.1f} GB ({disk_pct:.1f}%) | Free: {disk_free_gb:.1f} GB")
+if os.path.isdir("/opt/models") and os.stat("/opt/models").st_dev != os.stat("/").st_dev:
+    mdisk = shutil.disk_usage("/opt/models")
+    m_tot = mdisk.total / (1024**3)
+    m_used = mdisk.used / (1024**3)
+    m_free = mdisk.free / (1024**3)
+    m_pct = (mdisk.used / mdisk.total * 100.0) if mdisk.total else 0.0
+    print(f" [Storage - Model]  /opt/models Used: {m_used:.1f} GB / Total Capacity: {m_tot:.1f} GB ({m_pct:.1f}%) | Free: {m_free:.1f} GB")
 PYEOF

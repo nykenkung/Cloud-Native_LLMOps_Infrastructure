@@ -44,7 +44,7 @@ echo "==========================================================================
 
 check_cluster
 
-LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
+LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-secret -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
 LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 RERANK_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-reranker-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
@@ -52,7 +52,7 @@ PG_POD=$(kubectl get pods -n open-webui -l cnpg.io/cluster=open-webui-postgres,r
 
 TABLE_NAME="cisc4900_rag_eval_$(date +%s)"
 cleanup() {
-  kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d open-webui-db -c "DROP TABLE IF EXISTS ${TABLE_NAME};" >/dev/null 2>&1 || true
+  kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d my-open-webui-db -c "DROP TABLE IF EXISTS ${TABLE_NAME};" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -63,7 +63,7 @@ fi
 # 1. pgvector Schema & High-Dimensional Vector / Embedding Test
 echo ""
 echo "=== 1. pgvector Extension & Knowledge Base Indexing ==="
-kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d open-webui-db -c "
+kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d my-open-webui-db -c "
   CREATE EXTENSION IF NOT EXISTS vector;
   CREATE TABLE ${TABLE_NAME} (
     id SERIAL PRIMARY KEY,
@@ -74,7 +74,7 @@ kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d open-web
   INSERT INTO ${TABLE_NAME} (id, topic, fact, embedding) VALUES
     (1, 'hardware', 'The CISC4900 cluster computing core is powered by AMD Radeon 8060S APU with 62GB unified VRAM.', '[0.95, 0.05, 0.02, 0.01]'),
     (2, 'distractor', 'Legacy workstations used NVIDIA GTX 1080 GPUs with 8GB GDDR5X memory in 2016.', '[0.86, 0.14, 0.05, 0.02]'),
-    (3, 'network', 'The public web endpoint is open-webui.kung.nyc secured via Cloudflare Zero Trust tunnel.', '[0.03, 0.94, 0.04, 0.02]'),
+    (3, 'network', 'The public web endpoint is chat.kung.nyc secured via Cloudflare Zero Trust tunnel.', '[0.03, 0.94, 0.04, 0.02]'),
     (4, 'database', 'LiteLLM gateway uses PostgreSQL CloudNativePG cluster for audit logging and API tracking.', '[0.02, 0.03, 0.95, 0.04]');
 " >/dev/null 2>&1
 log_pass "pgvector table ${TABLE_NAME} initialized with 4 documents (including hardware distractor)."
@@ -82,7 +82,7 @@ log_pass "pgvector table ${TABLE_NAME} initialized with 4 documents (including h
 # 2. Top-K Cosine Similarity Retrieval
 echo ""
 echo "=== 2. pgvector Top-3 Cosine Similarity Retrieval ==="
-TOP_ROWS=$(kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d open-webui-db -tAc \
+TOP_ROWS=$(kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d my-open-webui-db -tAc \
   "SELECT id, ROUND((1 - (embedding <=> '[0.93, 0.06, 0.01, 0.01]'))::numeric, 4) AS score, fact FROM ${TABLE_NAME} ORDER BY embedding <=> '[0.93, 0.06, 0.01, 0.01]' LIMIT 3;" 2>/dev/null || echo "")
 
 TOP1_ID=$(echo "$TOP_ROWS" | head -n 1 | cut -d'|' -f1)

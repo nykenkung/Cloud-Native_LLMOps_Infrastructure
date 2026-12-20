@@ -26,7 +26,11 @@ data:
         litellm_params:
           model: openai/*
           api_base: http://llamacpp-rocm-svc.llamacpp-rocm.svc:8080/v1
-          api_key: os.environ/LITELLM_MASTER_KEY
+          api_key: os.environ/LLAMACPP_API_KEY
+          max_tokens: 32768
+        model_info:
+          max_input_tokens: 131072
+          max_output_tokens: 32768
 
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY
@@ -41,6 +45,6 @@ data:
       cache: true
       cache_params:
         type: "redis"
-        host: "valkey-svc.litellm.svc"
+        host: "litellm-valkey-svc.litellm.svc"
         port: 6379
         supported_call_types: ["completion", "acompletion", "embedding", "aembedding"]

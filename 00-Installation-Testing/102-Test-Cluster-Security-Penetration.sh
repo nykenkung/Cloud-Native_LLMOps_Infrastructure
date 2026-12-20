@@ -50,7 +50,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
+LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-secret -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
 LITELLM_IP=$(kubectl get svc -n litellm litellm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 CRISPASR_IP=$(kubectl get svc -n crispasr crispasr-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 LLAMA_IP=$(kubectl get svc -n llamacpp-rocm llamacpp-rocm-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
@@ -101,7 +101,7 @@ echo "=== 2. Pod Security Standards (PSS) & SecurityContext Deep Audit ==="
 PSS_REPORT=$(kubectl get pods -A -o json | python3 -c '
 import sys, json
 data = json.load(sys.stdin)
-exempt_ns = {"kube-system", "falco", "amd-rocdxg", "juicefs", "ingress-nginx", "llamacpp-rocm", "tailscale"}
+exempt_ns = {"kube-system", "falco", "amd-rocdxg", "juicefs", "ingress-nginx", "llamacpp-rocm", "comfyui", "tailscale"}
 critical = []
 warnings = []
 for pod in data.get("items", []):
@@ -170,7 +170,7 @@ else
   log_warn "No ExternalSecrets resources found."
 fi
 
-for sec_pair in "litellm:my-litellm-postgres-config" "open-webui:my-open-webui-postgres-config" "open-webui:my-open-webui-secret" "llamacpp-rocm:llamacpp-api-key"; do
+for sec_pair in "litellm:my-litellm-postgres-secret" "open-webui:my-open-webui-postgres-secret" "open-webui:my-open-webui-secret" "llamacpp-rocm:my-llamacpp-secret"; do
   ns="${sec_pair%%:*}"; sname="${sec_pair#*:}"
   if kubectl get secret -n "$ns" "$sname" >/dev/null 2>&1; then
     log_pass "Secret verified: ${ns}/${sname}"

@@ -100,7 +100,7 @@ fi
 # 3. Kubernetes NetworkPolicy Coverage & Egress Exfiltration Audit
 echo ""
 echo "=== 3. NetworkPolicy Coverage & Egress Isolation Audit ==="
-for ns in litellm open-webui llamacpp-rocm; do
+for ns in litellm open-webui llamacpp-rocm searxng crispasr comfyui hermes-agent; do
   NP_CNT=$(kubectl get networkpolicy -n "$ns" --no-headers 2>/dev/null | wc -l || echo "0")
   if [ "$NP_CNT" -ge 1 ]; then
     log_pass "Namespace '$ns' protected by $NP_CNT NetworkPolicy resource(s)."

@@ -15,10 +15,12 @@ spec:
       labels:
         app: llamacpp-reranker
     spec:
+      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
       containers:
       - name: llamacpp-reranker
         image: ghcr.io/ggml-org/llama.cpp:server
+        imagePullPolicy: IfNotPresent
         args:
           - "--models-preset"
           - "/config/models-preset.ini"
@@ -32,6 +34,8 @@ spec:
         - name: http
           containerPort: 8081
           protocol: TCP
+        securityContext:
+          allowPrivilegeEscalation: false
         volumeMounts:
         - name: models
           mountPath: /opt/models
@@ -65,10 +69,10 @@ spec:
           failureThreshold: 3
         resources:
           requests:
-            cpu: "1"
-            memory: "1Gi"
+            cpu: "500m"
+            memory: "768Mi"
           limits:
-            cpu: "4"
+            cpu: "16"
             memory: "4Gi"
       volumes:
       - name: models

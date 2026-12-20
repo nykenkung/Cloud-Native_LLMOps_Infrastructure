@@ -31,8 +31,6 @@ try:
 except ImportError:
     pass
 
-HISTORY_FILE = os.path.expanduser("~/.llm-cli-history")
-
 def get_secret_key(ns, name, key):
     p = subprocess.run(
         ["kubectl", "get", "secret", "-n", ns, name, "-o", f"jsonpath={{.data['{key}']}}"],
@@ -148,7 +146,7 @@ def get_external_urls(ns, fallback_urls=None):
 
 def build_endpoints():
     # 1. LLaMAcpp Direct (First)
-    llama_key = get_secret_key("llamacpp-rocm", "llamacpp-api-key", "api-key") or "2561"
+    llama_key = get_secret_key("llamacpp-rocm", "my-llamacpp-secret", "api-key")
     llama_svc, llama_ip, llama_port, llama_lb = get_svc_info("llamacpp-rocm", "llamacpp-rocm-svc")
     llama_port = llama_port or 8080
     llama_base = f"http://{llama_ip}:{llama_port}" if llama_ip else ""
@@ -163,7 +161,7 @@ def build_endpoints():
         llama_urls.append(f"{u} ({label})")
 
     # 2. LiteLLM Gateway (Second)
-    litellm_key = get_secret_key("litellm", "my-litellm-postgres-config", "master-key") or "2561"
+    litellm_key = get_secret_key("litellm", "my-litellm-postgres-secret", "master-key")
     litellm_svc, litellm_ip, litellm_port, litellm_lb = get_svc_info("litellm", "litellm-svc", "litellm")
     litellm_port = litellm_port or 4000
     litellm_base = f"http://{litellm_ip}:{litellm_port}" if litellm_ip else ""
@@ -293,7 +291,8 @@ def print_commands(max_tokens, temperature, show_think):
     print("   /clear     Clear chat history            /system <msg>  Set/clear system prompt")
     print("   /think     Toggle thinking process       /tokens <?>    Set max_tokens (e.g. 4096)")
     print("   /temp <?>  Set temperature (e.g. 0.7)    /info          Show route/model/params")
-    print("   /help      Show this command list        /exit          Exit chat (or Blank Enter)")
+    print("   /save [f]  Save chat to filename         /help          Show this command list")
+    print("   /exit      Exit chat (or Blank Enter)")
     print("-" * 86)
 
 def stream_chat(api_base, api_key, model_id, messages, max_tokens, temperature, show_think=True):
@@ -488,7 +487,7 @@ def main():
 
     while True:
         try:
-            user_input = input(f"\nYou [turn {turn + 1}] (Blank to Quit): ").strip()
+            user_input = input(f"\nYou [turn {turn + 1}]: ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\n[INFO] Chat session ended.")
             break
@@ -557,6 +556,24 @@ def main():
             print(f"       Model : {model_id}")
             print(f"       Turns : {turn}, max_tokens: {max_tokens}, temp: {temperature}, think: {'ON' if show_think else 'OFF'}")
             continue
+        if user_input.startswith("/save"):
+            if not messages:
+                print("[WARN] No conversation to save.")
+                continue
+            parts = user_input.split(None, 1)
+            target_file = os.path.expanduser(parts[1]) if len(parts) > 1 else os.path.expanduser(f"~/LLM-Chat-{time.strftime('%Y%m%d-%H%M%S')}.txt")
+            try:
+                with open(target_file, "a", encoding="utf-8") as hf:
+                    hf.write(f"\n=== Session Saved: {time.strftime('%Y-%m-%d %H:%M:%S')} | Route: {route_name} | Model: {model_id} ===\n")
+                    if system_prompt:
+                        hf.write(f"[System]: {system_prompt}\n")
+                    for m in messages:
+                        role = "You" if m["role"] == "user" else "Assistant"
+                        hf.write(f"[{role}]: {m['content']}\n")
+                print(f"[INFO] Conversation saved to: {target_file}")
+            except OSError as e:
+                print(f"[ERROR] Failed to save history: {e}")
+            continue
 
         req_messages = []
         if system_prompt:
@@ -569,11 +586,6 @@ def main():
             messages.append({"role": "user", "content": user_input})
             messages.append({"role": "assistant", "content": reply})
             turn += 1
-            try:
-                with open(HISTORY_FILE, "a", encoding="utf-8") as hf:
-                    hf.write(f"Route: {route_name}, Model: {model_id}, You: {user_input}\n")
-            except OSError:
-                pass
 
 main()
 PYEOF

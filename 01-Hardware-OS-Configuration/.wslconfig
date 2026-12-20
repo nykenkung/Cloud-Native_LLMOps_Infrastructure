@@ -7,5 +7,5 @@ dnsTunneling=true
 
 [experimental]
 hostAddressLoopback=true
-autoMemoryReclaim=disabled
+autoMemoryReclaim=dropCache
 sparseVhd=true

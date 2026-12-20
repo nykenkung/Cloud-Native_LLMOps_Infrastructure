@@ -6,7 +6,7 @@
 #  Usage: ./13-Falco-Security.sh [-test|-delete]
 #         (No arguments: Install if new, or Re-apply & Restart if already installed)
 # ================================================================================
-set -e
+set -euo pipefail
 
 if [ -z "$KUBECONFIG" ]; then
   if [ -r "$HOME/.kube/config" ]; then
@@ -39,9 +39,9 @@ do_install() {
     done
     kubectl rollout restart deploy -n falco 2>/dev/null || true
     kubectl rollout restart ds -n falco 2>/dev/null || true
-    echo "=== [13 Re-apply & Rollout Restart Completed Successfully] ==="
+    echo "=== [13] Re-apply & Rollout Restart Completed Successfully ==="
   else
-    echo "=== [13 Installation Finished Successfully] ==="
+    echo "=== [13] Installation Finished Successfully ==="
   fi
 }
 
@@ -52,14 +52,18 @@ do_test() {
   else
     fail_exit "[FAIL] Falco pods are not Running"
   fi
-  echo "=== [13 Verification Completed Successfully] ==="
+
+  kubectl get ingress falco-ingress -n falco >/dev/null 2>&1 && echo "[OK] Ingress falco-ingress present" || echo "[WARN] Ingress falco-ingress missing"
+  es_ready=$(kubectl get externalsecret my-falco-eso -n falco -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)
+  [ "$es_ready" = "True" ] && echo "[OK] ExternalSecret my-falco-eso Ready=True" || echo "[WARN] ExternalSecret my-falco-eso Ready=${es_ready:-Unknown}"
+  echo "=== [13] Verification Completed Successfully ==="
 }
 
 do_delete() {
-  kubectl delete ns falco --ignore-not-found
-  helm uninstall falco -n falco --ignore-not-found
   kubectl delete -f "$HOME/13-Falco-Security" --ignore-not-found
-  echo "=== [13 Deletion Completed Successfully] ==="
+  helm uninstall falco -n falco --ignore-not-found
+  kubectl delete ns falco --ignore-not-found
+  echo "=== [13] Deletion Completed Successfully ==="
 }
 
 case "${1:-}" in

@@ -9,7 +9,7 @@ set -uo pipefail
 #  USER CONFIGURATION
 #  - Direct K3s LLaMAcpp-ROCm  : API_BASE_URL="k3s"
 #  - OpenAI API Gateway        : API_BASE_URL="https://api.kung.nyc/v1"
-#  - Windows Lemonade          : API_BASE_URL="http://100.86.171.17:13305/api/v1"
+#  - Windows Lemonade          : API_BASE_URL="http://<TAILSCALE_IP>:13305/api/v1"
 # ========================================================================================
 export API_BASE_URL=""
 export API_KEY=""
@@ -59,7 +59,7 @@ IS_LLAMACPP = False
 
 def get_secret_key(ns, name, key):
     p = subprocess.run(
-        ["kubectl", "get", "secret", "-n", ns, name, "-o", f"jsonpath={{.data.{key}}}"],
+        ["kubectl", "get", "secret", "-n", ns, name, "-o", f"jsonpath={{.data['{key}']}}"],
         capture_output=True, text=True
     )
     if p.returncode == 0 and p.stdout.strip():
@@ -92,13 +92,13 @@ def resolve_connection():
             print("[FAIL] Could not discover K8s service llamacpp-rocm/llamacpp-rocm-svc.")
             sys.exit(1)
         API_BASE_URL = f"http://{ip}:8080/v1"
-        API_KEY = raw_key or get_secret_key("llamacpp-rocm", "llamacpp-api-key", "api-key")
+        API_KEY = raw_key or get_secret_key("llamacpp-rocm", "my-llamacpp-secret", "api-key")
     else:
         API_BASE_URL = raw_base.rstrip("/")
         if raw_key:
             API_KEY = raw_key
         elif "kung.nyc" in API_BASE_URL or ":13305" in API_BASE_URL:
-            API_KEY = get_secret_key("litellm", "my-litellm-postgres-config", "master-key")
+            API_KEY = get_secret_key("litellm", "my-litellm-postgres-secret", "master-key")
 
     if not API_KEY:
         API_KEY = getpass.getpass(f"Enter API Key for {API_BASE_URL} (leave blank if none): ").strip()

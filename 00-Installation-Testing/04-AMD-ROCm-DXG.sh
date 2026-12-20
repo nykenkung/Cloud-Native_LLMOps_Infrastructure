@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# ================================================================================
+#  [4] AMD ROCm & DXG Hardware Virtualization
+#  Radeon 8060S /dev/dxg, librocdxg.so & Diagnostic Pod
+#
+#  Usage: ./04-AMD-ROCm-DXG.sh [-test|-delete]
+#         (No arguments: Install if new, or Re-apply & Restart if already installed)
+# ================================================================================
+set -e
+
+if [ -z "$KUBECONFIG" ]; then
+  if [ -r "$HOME/.kube/config" ]; then
+    export KUBECONFIG="$HOME/.kube/config"
+  elif [ -r "/etc/rancher/k3s/k3s.yaml" ]; then
+    export KUBECONFIG="/etc/rancher/k3s/k3s.yaml"
+  fi
+fi
+
+fail_exit() { echo -e "$1"; exit 1; }
+
+do_install() {
+  local DIR="$HOME/04-AMD-ROCm-DXG"
+  local already_installed=0
+
+  if command -v kubectl >/dev/null 2>&1 && kubectl get deploy -n amd-rocdxg --no-headers 2>/dev/null | grep -q .; then
+    already_installed=1
+  fi
+
+  if [ ! -e "/dev/dxg" ]; then
+    echo "[WARNING] /dev/dxg not detected! Ensure WSL2 DXG virtualization is enabled."
+  fi
+  if ! command -v rocminfo >/dev/null 2>&1; then
+    echo "Installing ROCm core packages from Radeon repository..."
+    sudo mkdir -p --mode=0755 /etc/apt/keyrings
+    wget -qO- https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor | sudo tee /etc/apt/keyrings/rocm.gpg >/dev/null
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/latest noble main" | sudo tee /etc/apt/sources.list.d/rocm.list >/dev/null
+    sudo apt-get update -y && sudo apt-get install -y rocm-core hsa-rocr rocminfo
+  fi
+  if ls "$DIR/"*rocdxg*.deb 1>/dev/null 2>&1; then
+    if [ ! -e "/opt/rocm/lib/librocdxg.so" ] && [ ! -e "/usr/lib/librocdxg.so" ]; then
+      echo "Installing librocdxg package from $DIR..."
+      sudo dpkg -i "$DIR/"*rocdxg*.deb || sudo apt-get install -f -y
+    fi
+  elif [ ! -e "/opt/rocm/lib/librocdxg.so" ] && [ ! -e "/usr/lib/librocdxg.so" ]; then
+    echo "Downloading and installing librocdxg v1.2.2..."
+    local tmp_deb="/tmp/rocdxg-roct_1.2.2_amd64.deb"
+    wget -qO "$tmp_deb" https://github.com/ROCm/librocdxg/releases/download/v1.2.2/rocdxg-roct_1.2.2_amd64.deb
+    sudo dpkg -i "$tmp_deb" || sudo apt-get install -f -y
+    rm -f "$tmp_deb"
+  fi
+  sudo mkdir -p /opt/rocm/lib
+  if [ -e "/usr/lib/librocdxg.so" ] && [ ! -e "/opt/rocm/lib/librocdxg.so" ]; then
+    sudo ln -sf /usr/lib/librocdxg.so /opt/rocm/lib/librocdxg.so
+  fi
+
+  if command -v kubectl >/dev/null 2>&1; then
+    echo "Applying AMD ROCm Diagnostic Pod manifests..."
+    [ -d "$DIR" ] && kubectl apply -f "$DIR"
+    if [ "$already_installed" -eq 1 ]; then
+      echo "Rolling out AMD ROCm Diagnostic Pod deployments..."
+      kubectl rollout restart deploy -n amd-rocdxg 2>/dev/null || true
+      echo "=== [4] Re-apply & Rollout Restart Completed Successfully ==="
+      return 0
+    fi
+  fi
+  echo "=== [4] Installation Finished Successfully ==="
+}
+
+do_test() {
+  if [ -e "/dev/dxg" ]; then
+    echo "[OK] Device /dev/dxg exists"
+  else
+    fail_exit "[FAIL] Device /dev/dxg not found"
+  fi
+  if [ -f "/opt/rocm/lib/librocdxg.so" ] || [ -f "/usr/lib/librocdxg.so" ]; then
+    echo "[OK] librocdxg.so exists"
+  else
+    fail_exit "[FAIL] librocdxg.so not found"
+  fi
+  if kubectl get pod -n amd-rocdxg -l app=amd-rocdxg-pod --no-headers 2>/dev/null | grep -q "Running"; then
+    echo "Testing PyTorch GPU detection in amd-rocdxg pod..."
+    ROCM_CHECK=$(kubectl exec -n amd-rocdxg deployment/amd-rocdxg-deploy -- env LD_LIBRARY_PATH="/usr/lib/wsl/lib:/opt/rocm/lib:/opt/rocm/lib64" /opt/venv/bin/python -c \
+      "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'None')" 2>/dev/null || echo "False None")
+    if echo "$ROCM_CHECK" | grep -q "True"; then
+      echo "[OK] PyTorch ROCm GPU Detection: $ROCM_CHECK"
+    else
+      fail_exit "[FAIL] PyTorch ROCm GPU Detection Failed: $ROCM_CHECK"
+    fi
+  else
+    fail_exit "[FAIL] amd-rocdxg pod is not Running"
+  fi
+  echo "=== [4] Verification Completed Successfully ==="
+}
+
+do_delete() {
+  kubectl delete -f "$HOME/04-AMD-ROCm-DXG" --ignore-not-found
+  kubectl delete ns amd-rocdxg --ignore-not-found
+  echo "=== [4] Deletion Completed Successfully ==="
+}
+
+case "${1:-}" in
+  "")      do_install ;;
+  -test)   do_test ;;
+  -delete) do_delete ;;
+  *)
+    echo "Usage: $0 [-test|-delete]"
+    exit 1
+    ;;
+esac

@@ -37,7 +37,7 @@ data:
     # (Production): "true" when fronted by Cloudflare Access. (Development): "false" to enforce strict Bearer auth.
     ALLOW_SAME_ORIGIN_NO_AUTH = os.getenv("ALLOW_SAME_ORIGIN_NO_AUTH", "true").lower() in ("1", "true", "yes")
     # (Production): "https://audio.kung.nyc". (Development): "*".
-    CORS_ALLOW_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOW_ORIGINS", "*").split(",") if o.strip()]
+    CORS_ALLOW_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOW_ORIGINS", "https://audio.kung.nyc,https://chat.kung.nyc").split(",") if o.strip()]
     # (Production): "INFO". (Development): "DEBUG".
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
     # Path to static WebUI HTML cached in RAM at startup.
@@ -129,8 +129,12 @@ data:
             raise HTTPException(status_code=401, detail="Invalid Bearer API key")
 
         if ALLOW_SAME_ORIGIN_NO_AUTH and (
-            request.headers.get("sec-fetch-site") == "same-origin"
-            or request.headers.get("cf-access-authenticated-user-email")
+            request.headers.get("cf-access-authenticated-user-email")
+            or (
+                request.headers.get("sec-fetch-site") == "same-origin"
+                and authorization
+                and authorization.startswith("Basic ")
+            )
         ):
             return
 

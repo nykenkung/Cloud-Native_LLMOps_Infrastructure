@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ================================================================================
 #  [92] PostgreSQL Vector DB & Valkey / Redis Cache Interactive CLI
-#  Option 1: PostgreSQL CLI (open-webui-db with pgvector)
-#  Option 2: Valkey / Redis Cache CLI (valkey-cache in litellm namespace)
+#  Option 1: PostgreSQL CLI (my-open-webui-db with pgvector)
+#  Option 2: Valkey / Redis Cache CLI (litellm-valkey in litellm namespace)
 # ================================================================================
 set -uo pipefail
 
@@ -17,24 +17,24 @@ fi
 connect_postgres() {
   echo ""
   echo "================================================================================"
-  echo " [92] Open-WebUI PostgreSQL Command Reference (open-webui-db)"
+  echo " [92] Open-WebUI PostgreSQL Command Reference (my-open-webui-db)"
   echo "================================================================================"
-  echo "  \l                  List all databases"
-  echo "  \c open-webui-db    Connect or switch to open-webui-db"
-  echo "  \dx                 List installed extensions (e.g., pgvector)"
-  echo "  \dt                 List all tables and relations"
-  echo "  \d chat             Describe columns and schema of the 'chat' table"
-  echo "  SELECT * FROM chat; Display all stored chat records"
-  echo "  \q                  Quit psql and return to Menu"
+  echo "  \l                          List all databases"
+  echo "  \c my-open-webui-db         Connect or switch to my-open-webui-db"
+  echo "  \dx                         List installed extensions (e.g: pgvector)"
+  echo "  \dt                         List all tables and relations"
+  echo "  \d chat                     Describe columns and schema of the 'chat' table"
+  echo "  SELECT * FROM chat;         Display all stored chat records"
+  echo "  \q                          Quit psql and return to Menu"
   echo "================================================================================"
   echo ""
-  kubectl exec -it -n open-webui svc/open-webui-postgres-rw -- psql -U postgres -d open-webui-db
+  kubectl exec -it -n open-webui svc/open-webui-postgres-rw -c postgres -- psql -U postgres -d my-open-webui-db
 }
 
 connect_valkey() {
   echo ""
   echo "================================================================================"
-  echo " [92] Valkey / Redis Cache Command Reference (valkey-cache)"
+  echo " [92] Valkey / Redis Cache Command Reference (litellm-valkey)"
   echo "================================================================================"
   echo "  DBSIZE                      Show total number of cached keys"
   echo "  SCAN 0 COUNT 50             List first ~50 cache keys"
@@ -43,7 +43,7 @@ connect_valkey() {
   echo "  exit                        Quit valkey-cli and return to Menu"
   echo "================================================================================"
   echo ""
-  kubectl exec -it -n litellm deploy/valkey-cache -- valkey-cli
+  kubectl exec -it -n litellm deploy/litellm-valkey -c valkey -- valkey-cli
 }
 
 while true; do
@@ -51,7 +51,7 @@ while true; do
   echo "================================================================================"
   echo " [92] PostgreSQL Vector DB & Valkey Cache CLI"
   echo "================================================================================"
-  echo "  [1] PostgreSQL (open-webui-db with pgvector)"
+  echo "  [1] PostgreSQL (my-open-webui-db with pgvector)"
   echo "  [2] Valkey Cache (litellm valkey-cli)"
   echo ""
   read -r -p "Select database CLI [Blank to Return]: " sel

@@ -13,9 +13,7 @@ spec:
       shared_buffers: "256MB"
   bootstrap:
     initdb:
-      database: litellm-db
-      owner: kenkung
+      database: my-litellm-db
+      owner: litellm
       secret:
-        name: my-litellm-postgres-config
-  monitoring:
-    enablePodMonitor: true
+        name: my-litellm-postgres-secret

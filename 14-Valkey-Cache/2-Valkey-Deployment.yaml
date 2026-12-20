@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-valkey
+  namespace: litellm
+  labels:
+    app: litellm-valkey
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: litellm-valkey
+  template:
+    metadata:
+      labels:
+        app: litellm-valkey
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: valkey
+        image: valkey/valkey:8.0-alpine
+        command:
+        - "valkey-server"
+        - "--maxmemory"
+        - "1536mb"
+        - "--maxmemory-policy"
+        - "allkeys-lru"
+        - "--save"
+        - ""
+        - "--appendonly"
+        - "no"
+        - "--protected-mode"
+        - "no"
+        - "--tcp-keepalive"
+        - "60"
+        ports:
+        - name: redis
+          containerPort: 6379
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 999
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        livenessProbe:
+          exec:
+            command: ["valkey-cli", "ping"]
+          initialDelaySeconds: 10
+          periodSeconds: 20
+          timeoutSeconds: 3
+        readinessProbe:
+          exec:
+            command: ["valkey-cli", "ping"]
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 3
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 1000m
+            memory: 2Gi
+      - name: redis-exporter
+        image: oliver006/redis_exporter:v1.67.0-alpine
+        env:
+        - name: REDIS_ADDR
+          value: "redis://127.0.0.1:6379"
+        ports:
+        - name: metrics
+          containerPort: 9121
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 59000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi

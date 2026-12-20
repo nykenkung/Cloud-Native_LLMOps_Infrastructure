@@ -40,6 +40,8 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+        - protocol: TCP
+          port: 11235
     - to:
       - namespaceSelector:
           matchLabels:
@@ -48,18 +50,44 @@ spec:
         - protocol: TCP
           port: 8000
     - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: comfyui
+      ports:
+        - protocol: TCP
+          port: 8188
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: hermes-agent
+      ports:
+        - protocol: TCP
+          port: 8642
+    - to:
       - podSelector:
           matchLabels:
             cnpg.io/cluster: open-webui-postgres
       ports:
         - protocol: TCP
           port: 5432
-    - to: []
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
       ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
+    - to:
+      - ipBlock:
+          cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 169.254.0.0/16
+      ports:
         - protocol: TCP
           port: 443
         - protocol: TCP

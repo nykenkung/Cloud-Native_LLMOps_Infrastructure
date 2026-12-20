@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: open-webui-postgres-monitor
+  namespace: open-webui
+  labels:
+    release: lgtm-prometheus
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: open-webui-postgres
+  namespaceSelector:
+    matchNames:
+      - open-webui
+  podMetricsEndpoints:
+  - port: metrics
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s
+    relabelings:
+    - sourceLabels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+      targetLabel: cluster

@@ -1,0 +1,27 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: llamacpp-rocm-monitor
+  namespace: llamacpp-rocm
+  labels:
+    release: lgtm-prometheus
+spec:
+  selector:
+    matchLabels:
+      app: llamacpp-rocm
+  namespaceSelector:
+    matchNames:
+      - llamacpp-rocm
+  targetLabels:
+    - app
+  endpoints:
+  - port: http
+    path: /metrics
+    params:
+      model:
+        - default
+    interval: 15s
+    scrapeTimeout: 10s
+    bearerTokenSecret:
+      name: my-llamacpp-secret
+      key: api-key

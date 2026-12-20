@@ -75,6 +75,7 @@ cat_config_storage_obs() {
   run_cmd "ConfigMap"             kubectl get cm -A
   run_cmd "PersistentVolumeClaim" kubectl get pvc -A
   run_cmd "ServiceMonitor"        kubectl get servicemonitor -A
+  run_cmd "PodMonitor"            kubectl get podmonitor -A
   run_cmd "KEDA ScaledObject"     kubectl get so -A
 }
 
@@ -91,12 +92,12 @@ show_maintenance_menu() {
   echo "================================================================================"
   echo " [90] Kubernetes Cluster Interactive Maintenance Menu"
   echo "================================================================================"
-  echo " [0] Run ALL Categories (Full 22-Resource Cluster Audit)"
+  echo " [0] Run ALL Categories (Full 23-Resource Cluster Audit)"
   echo " [1] Cluster Topology & Definitions (Namespace, StorageClass, Cluster, CRD)"
   echo " [2] Compute Workloads & Pods       (Deployment, StatefulSet, Job, CronJob, Pod)"
   echo " [3] Networking & Edge Routing      (Service, Ingress, NetworkPolicy, ProxyGroup)"
   echo " [4] Security, Secrets & RBAC       (ClusterSecretStore, ExternalSecret, SA, Role, RoleBinding)"
-  echo " [5] Configs, Volumes & Scaling     (ConfigMap, PVC, ServiceMonitor, ScaledObject)"
+  echo " [5] Configs, Volumes & Scaling     (ConfigMap, PVC, ServiceMonitor, PodMonitor, ScaledObject)"
   echo ""
   echo -n "Select category (e.g. 0 or 1 2) [Blank to Quit]: "
 }

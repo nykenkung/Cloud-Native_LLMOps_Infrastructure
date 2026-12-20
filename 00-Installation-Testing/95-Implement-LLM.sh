@@ -2,7 +2,7 @@
 # ================================================================================
 #  [95] Implement Downloaded LLM & Audio Models into Cluster Configs
 #  Updates:
-#    - 16-LLaMAcpp-ROCm/My-LLaMAcpp-Config.yaml
+#    - 15-LLaMAcpp-ROCm/My-LLaMAcpp-Config.yaml
 #    - 17-RAG-Retrieval-Reranker/My-LLaMAcpp-Reranker-Config.yaml
 #    - 18-LiteLLM-Gateway/My-LiteLLM-Config.yaml
 #    - 19-Open-WebUI/My-Open-WebUI-Config.yaml
@@ -25,7 +25,7 @@ HOME = os.path.expanduser("~")
 MODELS_DIR = "/opt/models"
 
 CFG = {
-    "llama": os.path.join(HOME, "16-LLaMAcpp-ROCm/My-LLaMAcpp-Config.yaml"),
+    "llama": os.path.join(HOME, "15-LLaMAcpp-ROCm/My-LLaMAcpp-Config.yaml"),
     "rerank": os.path.join(HOME, "17-RAG-Retrieval-Reranker/My-LLaMAcpp-Reranker-Config.yaml"),
     "litellm": os.path.join(HOME, "18-LiteLLM-Gateway/My-LiteLLM-Config.yaml"),
     "openwebui": os.path.join(HOME, "19-Open-WebUI/My-Open-WebUI-Config.yaml"),
@@ -225,9 +225,9 @@ def show_dashboard():
     print("-" * 90)
     print(" Config Sync & Runtime Status:")
     print(f"   LLaMAcpp  : Main Pod: {pod_status('llamacpp-rocm', 'llamacpp-rocm')} | Rerank Pod: {pod_status('llamacpp-rocm', 'reranker')}")
-    print(f"   LiteLLM   : Config[Main*:{s_lt_llm}, TTS:{s_tts}, STT:{s_stt}] | Pod: {pod_status('litellm', 'litellm')}")
-    print(f"   OpenWebUI : Config[Rerank:{s_ow_rr}, Audio:{s_ow_aud}] | Pod: {pod_status('open-webui')}")
-    print(f"   CrispASR  : Config[TTS:{s_tts}, STT:{s_stt}] | Pod: {pod_status('crispasr')}")
+    print(f"   LiteLLM   : Config[Main*:{s_lt_llm}, TTS:{s_tts}, STT:{s_stt}] | Pod: {pod_status('litellm', 'litellm-deploy')}")
+    print(f"   OpenWebUI : Config[Rerank:{s_ow_rr}, Audio:{s_ow_aud}] | Pod: {pod_status('open-webui', 'open-webui-deploy')}")
+    print(f"   CrispASR  : Config[TTS:{s_tts}, STT:{s_stt}] | Pod: {pod_status('crispasr', 'crispasr-deploy')}")
     print("=" * 90)
     print()
 
@@ -369,7 +369,9 @@ def config_main():
             kv += [("lora-scaled", f"{lora_path}:{lora_scale}")]
         else:
             kv += [("lora", lora_path)]
-    kv += [("spec-type", "draft-mtp"), ("spec-draft-n-max", "3"), ("alias", "default"), ("load-on-startup", "true")]
+    if not dr_path:
+        kv += [("spec-type", "draft-mtp")]
+    kv += [("spec-draft-n-max", "3"), ("alias", "default"), ("load-on-startup", "true")]
     managed = {
         "model", "mmproj", "mmproj-offload", "model-draft", "draft-mtp",
         "lora", "lora-scaled", "spec-type", "spec-draft-n-max", "alias", "load-on-startup",
@@ -404,7 +406,7 @@ def config_reranker():
         print("[CANCELLED] No files modified.")
         return
 
-    update_ini_section(CFG["rerank"], final_name, [("model", m_path), ("alias", "reranker"), ("load-on-startup", "true")])
+    update_ini_section(CFG["rerank"], final_name, [("model", m_path), ("alias", "reranker"), ("load-on-startup", "true")], managed_keys={"model", "alias", "load-on-startup"})
     update_openwebui_kv({"RAG_RERANKING_MODEL": "reranker"})
     print("[OK] Configs updated.")
     apply_cluster([("rerank", "llamacpp-rocm", "llamacpp-reranker-deploy"), ("openwebui", "open-webui", "open-webui-deploy")])
@@ -489,19 +491,20 @@ def test_all():
         print(f"\n>>> Namespace: {ns}")
         ok, out = run_cmd(["kubectl", "get", "svc,pods", "-n", ns])
         print(out if ok else f"  [ERR] {out}")
-    print("\n>>> API Endpoint Probes:")
+    print("\n>>> API Endpoint Probes (Direct ClusterIP):")
     probes = [
-        ("LLaMAcpp Main", "http://llamacpp-rocm-svc.llamacpp-rocm.svc:8080/health"),
-        ("LLaMAcpp Rerank", "http://llamacpp-reranker-svc.llamacpp-rocm.svc:8081/health"),
-        ("LiteLLM Health", "http://litellm-svc.litellm.svc:4000/health/liveliness"),
-        ("CrispASR Health", "http://crispasr-svc.crispasr.svc:8000/health"),
+        ("LLaMAcpp Main", "llamacpp-rocm", "llamacpp-rocm-svc", "8080", "/health"),
+        ("LLaMAcpp Rerank", "llamacpp-rocm", "llamacpp-reranker-svc", "8081", "/health"),
+        ("LiteLLM Health", "litellm", "litellm-svc", "4000", "/health/liveliness"),
+        ("Open-WebUI", "open-webui", "open-webui-svc", "8080", "/health"),
+        ("CrispASR Health", "crispasr", "crispasr-svc", "8000", "/health"),
     ]
-    for i, (label, url) in enumerate(probes, 1):
-        pod_name = f"probe-tmp-{os.getpid()}-{i}"
-        ok, out = run_cmd([
-            "kubectl", "run", "--rm", "-i", "--restart=Never", pod_name,
-            "--image=curlimages/curl:8.5.0", "--", "-fsS", "-m", "5", url
-        ], timeout=20)
+    for label, ns, svc, port, path in probes:
+        ok_ip, ip = run_cmd(["kubectl", "get", "svc", "-n", ns, svc, "-o", "jsonpath={.spec.clusterIP}"], timeout=10)
+        if not ok_ip or not ip:
+            print(f"  - {label:16s}: [FAIL] Service {ns}/{svc} not found")
+            continue
+        ok, out = run_cmd(["curl", "-fsS", "-m", "5", f"http://{ip}:{port}{path}"], timeout=10)
         print(f"  - {label:16s}: [{'OK' if ok else 'FAIL'}] {out[:100]}")
     input("\nPress Enter to return...")
 

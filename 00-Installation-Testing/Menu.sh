@@ -14,26 +14,28 @@ get_script() {
   local num=$1
   case "$num" in
     1)  echo "01-Hardware-OS-Configuration.sh" ;;
-    2)  echo "02-AMD-ROCm-DXG.sh" ;;
-    3)  echo "03-Kubernetes.sh" ;;
-    4)  echo "04-Helm.sh" ;;
-    5)  echo "05-External-Secrets-Operator.sh" ;;
-    6)  echo "06-Tailscale-Operator.sh" ;;
-    7)  echo "07-Cloudflare-Tunnel.sh" ;;
-    8)  echo "08-Ingress-Nginx.sh" ;;
-    9)  echo "09-JuiceFS-CSI-Driver.sh" ;;
-    10) echo "10-CloudNativePG.sh" ;;
-    11) echo "11-Valkey-Cache.sh" ;;
+    2)  echo "02-Kubernetes.sh" ;;
+    3)  echo "03-Helm.sh" ;;
+    4)  echo "04-AMD-ROCm-DXG.sh" ;;
+    5)  echo "05-Ingress-Nginx.sh" ;;
+    6)  echo "06-CloudNativePG.sh" ;;
+    7)  echo "07-External-Secrets-Operator.sh" ;;
+    8)  echo "08-Tailscale-Operator.sh" ;;
+    9)  echo "09-Cloudflare-Tunnel.sh" ;;
+    10) echo "10-Grafana-Prometheus-Stack.sh" ;;
+    11) echo "11-JuiceFS-CSI-Driver.sh" ;;
     12) echo "12-ArgoCD-GitOps.sh" ;;
     13) echo "13-Falco-Security.sh" ;;
-    14) echo "14-Grafana-Prometheus-Stack.sh" ;;
-    15) echo "15-KEDA-Autoscaler.sh" ;;
-    16) echo "16-LLaMAcpp-ROCm.sh" ;;
+    14) echo "14-Valkey-Cache.sh" ;;
+    15) echo "15-LLaMAcpp-ROCm.sh" ;;
+    16) echo "16-KEDA-Autoscaler.sh" ;;
     17) echo "17-RAG-Retrieval-Reranker.sh" ;;
     18) echo "18-LiteLLM-Gateway.sh" ;;
     19) echo "19-Open-WebUI.sh" ;;
     20) echo "20-SearXNG-Crawl4AI.sh" ;;
     21) echo "21-CrispASR-Audio.sh" ;;
+    22) echo "22-ComfyUI.sh" ;;
+    23) echo "23-Hermes-Agent.sh" ;;
     *)  echo "" ;;
   esac
 }
@@ -66,11 +68,11 @@ run_step() {
 run_install_all() {
   echo ""
   echo "==================================================================================="
-  echo " Running Full Install / Re-apply & Restart Pipeline (Steps 1 -> 21)"
+  echo " Running Full Install / Re-apply & Restart Pipeline (Steps 1 -> 23)"
   echo "==================================================================================="
-  for i in $(seq 1 21); do
+  for i in $(seq 1 23); do
     echo ""
-    echo ">>> [INSTALL/RESTART Step $i/21] Running $(get_script "$i")..."
+    echo ">>> [INSTALL/RESTART Step $i/23] Running $(get_script "$i")..."
     if ! run_step "$i"; then
       echo -e "\n[ABORT] Install/Restart failed at Step $i ($(get_script "$i"))."
       return 1
@@ -86,11 +88,11 @@ run_install_all() {
 run_test_all() {
   echo ""
   echo "==================================================================================="
-  echo " Running Full Verification Pipeline (Steps 1 -> 21)"
+  echo " Running Full Verification Pipeline (Steps 1 -> 23)"
   echo "==================================================================================="
-  for i in $(seq 1 21); do
+  for i in $(seq 1 23); do
     echo ""
-    echo ">>> [TEST Step $i/21] Running $(get_script "$i")..."
+    echo ">>> [TEST Step $i/23] Running $(get_script "$i")..."
     if ! run_step "$i" "-test"; then
       echo -e "\n[ABORT] Verification failed at Step $i ($(get_script "$i"))."
       return 1
@@ -105,7 +107,7 @@ run_test_all() {
 
 run_delete_all() {
   echo ""
-  echo -e "[WARNING] This will DELETE Steps 21 down to 1 (including all K8s apps, Helm releases, and K3s cluster)!"
+  echo -e "[WARNING] This will DELETE Steps 23 down to 1 (including all K8s apps, Helm releases, and K3s cluster)!"
   echo -n "Type 'yes' to confirm full removal: "
   read -r confirm
   echo ""
@@ -115,16 +117,16 @@ run_delete_all() {
   fi
 
   echo "==================================================================================="
-  echo " Running Full Deletion Pipeline (Steps 21 -> 1)"
+  echo " Running Full Deletion Pipeline (Steps 23 -> 1)"
   echo "==================================================================================="
-  for i in $(seq 21 -1 1); do
+  for i in $(seq 23 -1 1); do
     echo ""
-    echo ">>> [DELETE Step $i/21] Running $(get_script "$i")..."
+    echo ">>> [DELETE Step $i/23] Running $(get_script "$i")..."
     run_step "$i" "-delete" || echo -e "[WARN] Step $i delete returned non-zero, continuing..."
   done
   echo ""
   echo "==================================================================================="
-  echo " [OK] Full Deletion Pipeline (Steps 21 -> 1) Completed!"
+  echo " [OK] Full Deletion Pipeline (Steps 23 -> 1) Completed!"
   echo "==================================================================================="
   return 0
 }
@@ -141,6 +143,7 @@ run_utility() {
     95) script="95-Implement-LLM.sh" ;;
     96) script="96-LLM-Stream-Chat.sh" ;;
     97) script="97-Audio-TTS-STT.sh" ;;
+    98) script="98-Enable-LLM-On-Off.sh" ;;
     99) script="99-Export-ESO-Secrets.sh" ;;
     100) script="100-Test-LLM-Benchmark.sh" ;;
     101) script="101-Test-AI-Stack-E2E.sh" ;;
@@ -195,7 +198,7 @@ run_letter_action() {
     G) step=6 ;;  H) step=7 ;;  I) step=8 ;;  J) step=9 ;;  K) step=10 ;;
     L) step=11 ;; M) step=12 ;; N) step=13 ;; O) step=14 ;; P) step=15 ;;
     Q) step=16 ;; R) step=17 ;; S) step=18 ;; T) step=19 ;; U) step=20 ;;
-    V) step=21 ;; *) return 1 ;;
+    V) step=21 ;; W) step=22 ;; X) step=23 ;; *) return 1 ;;
   esac
 
   run_step "$step" "$mode"
@@ -203,7 +206,7 @@ run_letter_action() {
 
 is_valid_task() {
   case "$1" in
-    0|[1-9]|1[0-9]|2[0-1]|[a-vA-V]|[a-vA-V]-|9[0-9]|10[0-9]|110) return 0 ;;
+    0|[1-9]|1[0-9]|2[0-3]|[a-xA-X]|[a-xA-X]-|9[0-9]|10[0-9]|110) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -212,8 +215,8 @@ execute_single_task() {
   local task=$1
   case "$task" in
     0) run_install_all ;;
-    [1-9]|1[0-9]|2[0-1]) run_step "$task" ;;
-    [a-vA-V]|[a-vA-V]-) run_letter_action "$task" ;;
+    [1-9]|1[0-9]|2[0-3]) run_step "$task" ;;
+    [a-xA-X]|[a-xA-X]-) run_letter_action "$task" ;;
     9[0-9]|10[0-9]|110) run_utility "$task" ;;
   esac
 }
@@ -223,7 +226,7 @@ run_task_queue() {
 
   for t in "${tasks[@]}"; do
     if ! is_valid_task "$t"; then
-      echo -e "\n[ERROR] Invalid option '$t'. Allowed: [0...21], [A...V], [A-...V-], [90...110]."
+      echo -e "\n[ERROR] Invalid option '$t'. Allowed: [0...23], [A...X], [A-...X-], [90...110]."
       return 1
     fi
   done
@@ -306,22 +309,22 @@ show_menu() {
   echo " Install/Restart  |   Test  | Delete         Install/Restart  |   Test  | Delete"
   echo " [0] ALL           [A]Status [A-]Remove   [12] ArgoCD-GitOps   [M]Status [M-]Delete"
   echo " [1] HW-OS-Config  [B]Status [B-]Remove   [13] Falco-Security  [N]Status [N-]Delete"
-  echo " [2] AMD-ROCm-DXG  [C]Status [C-]Remove   [14] Grafana-Monitor [O]Status [O-]Delete"
-  echo " [3] Kubernetes    [D]Status [D-]Remove   [15] KEDA-Autoscaler [P]Status [P-]Delete"
-  echo " [4] Helm          [E]Status [E-]Remove   [16] LLaMAcpp-ROCm   [Q]Status [Q-]Delete"
-  echo " [5] ESO-Secrets   [F]Status [F-]Remove   [17] RAG-Reranker    [R]Status [R-]Delete"
-  echo " [6] Tailscale-Net [G]Status [G-]Remove   [18] LiteLLM-Gateway [S]Status [S-]Delete"
-  echo " [7] CloudflareDNS [H]Status [H-]Remove   [19] Open-WebUI      [T]Status [T-]Delete"
-  echo " [8] Ingress-Nginx [I]Status [I-]Remove   [20] SearXNG-Search  [U]Status [U-]Delete"
-  echo " [9] JuiceFS-CSI   [J]Status [J-]Remove   [21] CrispASR-Audio  [V]Status [V-]Delete"
-  echo "[10] CloudNativePG [K]Status [K-]Remove"
-  echo "[11] Valkey-Cache  [L]Status [L-]Remove"
+  echo " [2] Kubernetes    [C]Status [C-]Remove   [14] Valkey-Cache    [O]Status [O-]Delete"
+  echo " [3] Helm          [D]Status [D-]Remove   [15] LLaMAcpp-ROCm   [P]Status [P-]Delete"
+  echo " [4] AMD-ROCm-DXG  [E]Status [E-]Remove   [16] KEDA-Autoscaler [Q]Status [Q-]Delete"
+  echo " [5] Ingress-Nginx [F]Status [F-]Remove   [17] RAG-Reranker    [R]Status [R-]Delete"
+  echo " [6] CloudNativePG [G]Status [G-]Remove   [18] LiteLLM-Gateway [S]Status [S-]Delete"
+  echo " [7] ESO-Secrets   [H]Status [H-]Remove   [19] Open-WebUI      [T]Status [T-]Delete"
+  echo " [8] Tailscale-Net [I]Status [I-]Remove   [20] SearXNG-Search  [U]Status [U-]Delete"
+  echo " [9] CloudflareDNS [J]Status [J-]Remove   [21] CrispASR-Audio  [V]Status [V-]Delete"
+  echo "[10] Grafana-Monit [K]Status [K-]Remove   [22] ComfyUI-ROCm    [W]Status [W-]Delete"
+  echo "[11] JuiceFS-CSI   [L]Status [L-]Remove   [23] Hermes-Agent    [X]Status [X-]Delete"
   echo "-----------------------------------------------------------------------------------"
   echo "[90] Cluster Maintenance (K8s Audit)      [91] Check Pod RAM & PVC Capacity"
   echo "[92] PostgreSQL Vector DB & Valkey Cache  [93] Open-WebUI DB Backup & Recovery"
-  echo "[94] Download LLM Models (HuggingFace)    [95] Implement LLM (Models & Configs)"
+  echo "[94] Download LLM Models (Hugging Face)   [95] Implement LLM (Models & Configs)"
   echo "[96] Interactive LLM Stream Chat CLI      [97] Text-To-Speech / Speech-To-Text"
-  echo "[99] Export ESO Secrets (My-CISC4900-ESO.json upload to GCP Secret Manager)"
+  echo "[98] Enable LLM On/Off (Free RAM/VRAM)    [99] Export ESO Secrets (GCP JSON)"
   echo "-----------------------------------------------------------------------------------"
   echo "[100] Test LLM Benchmark: Coding Agent, General Agent, Knowledge, STEM"
   echo "[101] Test AI Stack E2E: CNPG pgvector, llama.cpp, LiteLLM, WebUI & CF Tunnel"
@@ -341,8 +344,13 @@ show_menu() {
 
 pause_before_menu() {
   echo ""
-  read -r -p "Press [Enter] to return to menu..." _ || { echo ""; exit 0; }
-  echo ""
+  for i in 3 2 1; do
+    printf "\rReturning to menu in %d seconds... (Press Enter to skip) " "$i"
+    if read -r -t 1 _; then
+      break
+    fi
+  done
+  echo -e "\n"
 }
 
 if [ "$#" -ge 1 ]; then

@@ -13,9 +13,7 @@ spec:
       shared_buffers: "256MB"
   bootstrap:
     initdb:
-      database: open-webui-db
-      owner: kenkung
+      database: my-open-webui-db
+      owner: open-webui
       secret:
-        name: my-open-webui-postgres-config
-  monitoring:
-    enablePodMonitor: true
+        name: my-open-webui-postgres-secret

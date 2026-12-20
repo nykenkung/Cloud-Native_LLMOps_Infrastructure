@@ -1,0 +1,367 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-comfyui-gpu-proxy-config
+  namespace: comfyui
+data:
+  ComfyUI-GPU-Reverse-Proxy.py: |
+    import asyncio
+    import os
+    import ssl
+    import time
+    import aiohttp
+    from aiohttp import web
+
+    # GPU Reverse Proxy Configuration (KEDA LLaMAcpp-ROCm Scaler Pause/Resume)
+    LISTEN_PORT        = 8189
+    METRICS_PORT       = 9189
+    COMFY_HOST         = "http://127.0.0.1:8188"
+
+    KEDA_NAMESPACE     = "llamacpp-rocm"
+    KEDA_SCALEDOBJECT  = "llamacpp-rocm-scaler"
+    LLAMA_DEPLOY       = "llamacpp-rocm-deploy"
+    LLAMA_POD_SELECTOR = "app=llamacpp-rocm"
+
+    IDLE_TIMEOUT       = 600     # Seconds of ComfyUI idle before /free & resume LLM
+    POLL_INTERVAL      = 15      # Watchdog poll interval (seconds)
+    POD_STOP_TIMEOUT   = 35      # Max seconds to wait for LLM pod to terminate
+    UNLOAD_WAIT_SEC    = 1.5     # Extra buffer after LLM pod exits
+
+    PROXY_FLAG_FILE    = "/opt/comfyui/.gpu_proxy_enabled"
+    AUTOFREE_FLAG_FILE = "/opt/comfyui/.autofree_enabled"
+
+    COMFY_API_TOKEN    = os.environ.get("MULTIUSER_API_TOKEN", "").strip()
+
+    K8S_HOST           = os.environ.get("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
+    K8S_PORT           = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    K8S_BASE           = f"https://{K8S_HOST}:{K8S_PORT}"
+    SA_TOKEN_PATH      = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    SA_CA_PATH         = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    # =========================================================================
+
+    HOP_BY_HOP = frozenset({
+        "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+        "te", "trailers", "transfer-encoding", "upgrade", "host", "content-length"
+    })
+
+    gpu_lock = asyncio.Lock()
+    state = {
+        "last_active": time.monotonic(),
+        "llm_paused_by_proxy": False,
+        "comfy_freed": False,
+        "prompts_total": 0,
+        "llm_unload_total": 0,
+        "llm_reload_total": 0,
+        "comfy_free_total": 0,
+    }
+
+    def read_flag(path: str, default: bool = True) -> bool:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read().strip() != "0"
+        except Exception:
+            return default
+
+    def k8s_headers(content_type="application/json") -> dict:
+        token = ""
+        try:
+            with open(SA_TOKEN_PATH, "r", encoding="utf-8") as f:
+                token = f.read().strip()
+        except Exception:
+            pass
+        h = {"Authorization": f"Bearer {token}"}
+        if content_type:
+            h["Content-Type"] = content_type
+        return h
+
+    def comfy_headers(extra=None) -> dict:
+        h = dict(extra or {})
+        if COMFY_API_TOKEN:
+            h["Authorization"] = f"Bearer {COMFY_API_TOKEN}"
+        return h
+
+    async def get_llm_pod_count(k8s_session: aiohttp.ClientSession) -> int:
+        url = f"{K8S_BASE}/api/v1/namespaces/{KEDA_NAMESPACE}/pods?labelSelector={LLAMA_POD_SELECTOR}"
+        try:
+            async with k8s_session.get(url, headers=k8s_headers(None), timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                if resp.status != 200:
+                    return -1
+                data = await resp.json()
+                return len(data.get("items") or [])
+        except Exception:
+            return -1
+
+    async def pause_llm_keda(k8s_session: aiohttp.ClientSession):
+        so_url = f"{K8S_BASE}/apis/keda.sh/v1alpha1/namespaces/{KEDA_NAMESPACE}/scaledobjects/{KEDA_SCALEDOBJECT}"
+        # Skip if already paused and no pods running
+        if state["llm_paused_by_proxy"] and await get_llm_pod_count(k8s_session) == 0:
+            return
+
+        payload = {"metadata": {"annotations": {"autoscaling.keda.sh/paused-replicas": "0"}}}
+        try:
+            async with k8s_session.patch(
+                so_url,
+                json=payload,
+                headers=k8s_headers("application/merge-patch+json"),
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                txt = await resp.text()
+                print(f"[GPU-PROXY] KEDA pause {KEDA_SCALEDOBJECT} -> HTTP {resp.status}", flush=True)
+                if 200 <= resp.status < 300:
+                    state["llm_paused_by_proxy"] = True
+                    state["llm_unload_total"] += 1
+                else:
+                    print(f"[GPU-PROXY] KEDA pause error: {txt[:200]}", flush=True)
+                    return
+        except Exception as e:
+            print(f"[GPU-PROXY] KEDA pause failed: {e}", flush=True)
+            return
+
+        # Wait until LLM pod actually exits so DXG VRAM is freed before ComfyUI allocates
+        deadline = time.monotonic() + POD_STOP_TIMEOUT
+        while time.monotonic() < deadline:
+            cnt = await get_llm_pod_count(k8s_session)
+            if cnt == 0:
+                print("[GPU-PROXY] LLM pod terminated; VRAM released.", flush=True)
+                await asyncio.sleep(UNLOAD_WAIT_SEC)
+                return
+            await asyncio.sleep(1.0)
+        print("[GPU-PROXY] Timeout waiting for LLM pod exit; proceeding.", flush=True)
+
+    async def resume_llm_keda(k8s_session: aiohttp.ClientSession):
+        if not state["llm_paused_by_proxy"]:
+            return
+
+        so_url = f"{K8S_BASE}/apis/keda.sh/v1alpha1/namespaces/{KEDA_NAMESPACE}/scaledobjects/{KEDA_SCALEDOBJECT}"
+        dep_scale_url = f"{K8S_BASE}/apis/apps/v1/namespaces/{KEDA_NAMESPACE}/deployments/{LLAMA_DEPLOY}/scale"
+
+        try:
+            # Remove paused-replicas annotation (null deletes key in merge-patch)
+            async with k8s_session.patch(
+                so_url,
+                json={"metadata": {"annotations": {"autoscaling.keda.sh/paused-replicas": None}}},
+                headers=k8s_headers("application/merge-patch+json"),
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                print(f"[GPU-PROXY] KEDA unpause {KEDA_SCALEDOBJECT} -> HTTP {resp.status}", flush=True)
+
+            # Scale deployment back to 1
+            async with k8s_session.patch(
+                dep_scale_url,
+                json={"spec": {"replicas": 1}},
+                headers=k8s_headers("application/merge-patch+json"),
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                print(f"[GPU-PROXY] Scale {LLAMA_DEPLOY}=1 -> HTTP {resp.status}", flush=True)
+                if 200 <= resp.status < 300:
+                    state["llm_paused_by_proxy"] = False
+                    state["llm_reload_total"] += 1
+        except Exception as e:
+            print(f"[GPU-PROXY] KEDA resume failed: {e}", flush=True)
+
+    async def free_comfyui(session: aiohttp.ClientSession):
+        try:
+            async with session.post(
+                f"{COMFY_HOST}/free",
+                json={"unload_models": True, "free_memory": True},
+                headers=comfy_headers({"Content-Type": "application/json"}),
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as resp:
+                await resp.read()
+                print(f"[GPU-PROXY] ComfyUI /free -> HTTP {resp.status}", flush=True)
+                if 200 <= resp.status < 300:
+                    state["comfy_freed"] = True
+                    state["comfy_free_total"] += 1
+        except Exception as e:
+            print(f"[GPU-PROXY] ComfyUI /free failed: {e}", flush=True)
+
+    async def idle_coordinator_loop(app: web.Application):
+        session: aiohttp.ClientSession = app["client"]
+        k8s_session: aiohttp.ClientSession = app["k8s_client"]
+        prev_proxy = None
+        prev_autofree = None
+        while True:
+            await asyncio.sleep(POLL_INTERVAL)
+            now = time.monotonic()
+
+            proxy_on = read_flag(PROXY_FLAG_FILE, True)
+            autofree_on = read_flag(AUTOFREE_FLAG_FILE, True)
+
+            if prev_proxy is not None and proxy_on != prev_proxy:
+                state["last_active"] = now
+                state["comfy_freed"] = False
+                print(f"[GPU-PROXY] GPU Proxy {'ENABLED' if proxy_on else 'PAUSED'} via {PROXY_FLAG_FILE}", flush=True)
+            prev_proxy = proxy_on
+
+            if prev_autofree is not None and autofree_on != prev_autofree:
+                state["last_active"] = now
+                state["comfy_freed"] = False
+                print(f"[GPU-PROXY] Auto-free {'ENABLED' if autofree_on else 'PAUSED'} via {AUTOFREE_FLAG_FILE}", flush=True)
+            prev_autofree = autofree_on
+
+            if not proxy_on or not autofree_on:
+                continue
+
+            try:
+                async with session.get(
+                    f"{COMFY_HOST}/queue",
+                    headers=comfy_headers(),
+                    timeout=aiohttp.ClientTimeout(total=5),
+                ) as resp:
+                    if resp.status != 200:
+                        continue
+                    q = await resp.json()
+                if (q.get("queue_running") or []) or (q.get("queue_pending") or []):
+                    state["last_active"] = now
+                    state["comfy_freed"] = False
+                    continue
+            except Exception:
+                continue
+
+            if not state["comfy_freed"] and (now - state["last_active"]) >= IDLE_TIMEOUT:
+                async with gpu_lock:
+                    if read_flag(PROXY_FLAG_FILE, True) and read_flag(AUTOFREE_FLAG_FILE, True):
+                        if (time.monotonic() - state["last_active"]) >= IDLE_TIMEOUT:
+                            print(f"[GPU-PROXY] ComfyUI idle {IDLE_TIMEOUT}s -> /free & resume LLM...", flush=True)
+                            await free_comfyui(session)
+                            await asyncio.sleep(2.0)
+                            if state["llm_paused_by_proxy"]:
+                                await resume_llm_keda(k8s_session)
+
+    async def handle_metrics(request: web.Request) -> web.Response:
+        proxy_on = 1 if read_flag(PROXY_FLAG_FILE, True) else 0
+        autofree_on = 1 if read_flag(AUTOFREE_FLAG_FILE, True) else 0
+        llm_unloaded = 1 if state["llm_paused_by_proxy"] else 0
+        idle_sec = max(0.0, time.monotonic() - state["last_active"])
+        lines = [
+            "# HELP comfyui_gpu_proxy_enabled Whether GPU Proxy [9] is enabled (1=ON, 0=OFF)",
+            "# TYPE comfyui_gpu_proxy_enabled gauge",
+            f"comfyui_gpu_proxy_enabled {proxy_on}",
+            "# HELP comfyui_autofree_enabled Whether ComfyUI Auto-Free [0] is enabled (1=ON, 0=OFF)",
+            "# TYPE comfyui_autofree_enabled gauge",
+            f"comfyui_autofree_enabled {autofree_on}",
+            "# HELP comfyui_gpu_proxy_llm_unloaded Whether LLM is currently paused by GPU Proxy (1=yes, 0=no)",
+            "# TYPE comfyui_gpu_proxy_llm_unloaded gauge",
+            f"comfyui_gpu_proxy_llm_unloaded {llm_unloaded}",
+            "# HELP comfyui_gpu_proxy_idle_seconds Seconds since last ComfyUI activity",
+            "# TYPE comfyui_gpu_proxy_idle_seconds gauge",
+            f"comfyui_gpu_proxy_idle_seconds {idle_sec:.1f}",
+            "# HELP comfyui_gpu_proxy_prompts_total Total ComfyUI /prompt requests intercepted",
+            "# TYPE comfyui_gpu_proxy_prompts_total counter",
+            f"comfyui_gpu_proxy_prompts_total {state['prompts_total']}",
+            "# HELP comfyui_gpu_proxy_llm_unload_total Total KEDA LLM pause calls succeeded",
+            "# TYPE comfyui_gpu_proxy_llm_unload_total counter",
+            f"comfyui_gpu_proxy_llm_unload_total {state['llm_unload_total']}",
+            "# HELP comfyui_gpu_proxy_llm_reload_total Total KEDA LLM resume calls succeeded",
+            "# TYPE comfyui_gpu_proxy_llm_reload_total counter",
+            f"comfyui_gpu_proxy_llm_reload_total {state['llm_reload_total']}",
+            "# HELP comfyui_gpu_proxy_comfy_free_total Total ComfyUI /free calls succeeded",
+            "# TYPE comfyui_gpu_proxy_comfy_free_total counter",
+            f"comfyui_gpu_proxy_comfy_free_total {state['comfy_free_total']}",
+        ]
+        return web.Response(text="\n".join(lines) + "\n", content_type="text/plain; version=0.0.4")
+
+    async def proxy_ws(request: web.Request) -> web.WebSocketResponse:
+        ws_server = web.WebSocketResponse()
+        await ws_server.prepare(request)
+
+        target_url = f"{COMFY_HOST.replace('http://', 'ws://', 1)}{request.raw_path}"
+        fwd_headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP}
+        session: aiohttp.ClientSession = request.app["client"]
+
+        try:
+            async with session.ws_connect(target_url, headers=fwd_headers) as ws_client:
+                async def c2s():
+                    async for msg in ws_server:
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            await ws_client.send_str(msg.data)
+                        elif msg.type == aiohttp.WSMsgType.BINARY:
+                            await ws_client.send_bytes(msg.data)
+                        elif msg.type == aiohttp.WSMsgType.CLOSE:
+                            await ws_client.close()
+
+                async def s2c():
+                    async for msg in ws_client:
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            await ws_server.send_str(msg.data)
+                        elif msg.type == aiohttp.WSMsgType.BINARY:
+                            await ws_server.send_bytes(msg.data)
+                        elif msg.type == aiohttp.WSMsgType.CLOSE:
+                            await ws_server.close()
+
+                await asyncio.gather(c2s(), s2c(), return_exceptions=True)
+        except aiohttp.ClientError:
+            await ws_server.close(code=1013, message=b"ComfyUI upstream unavailable")
+        return ws_server
+
+    async def proxy_http(request: web.Request) -> web.StreamResponse:
+        if request.headers.get("Upgrade", "").lower() == "websocket":
+            return await proxy_ws(request)
+
+        session: aiohttp.ClientSession = request.app["client"]
+        k8s_session: aiohttp.ClientSession = request.app["k8s_client"]
+
+        if request.method == "POST" and request.path in ("/prompt", "/api/prompt"):
+            state["prompts_total"] += 1
+            if read_flag(PROXY_FLAG_FILE, True):
+                async with gpu_lock:
+                    state["last_active"] = time.monotonic()
+                    state["comfy_freed"] = False
+                    await pause_llm_keda(k8s_session)
+            else:
+                state["last_active"] = time.monotonic()
+
+        target_url = f"{COMFY_HOST}{request.raw_path}"
+        fwd_headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP}
+        body = await request.read()
+
+        try:
+            async with session.request(
+                request.method,
+                target_url,
+                headers=fwd_headers,
+                data=body if body else None,
+                allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=None),
+            ) as up_resp:
+                resp_headers = {k: v for k, v in up_resp.headers.items() if k.lower() not in HOP_BY_HOP}
+                resp = web.StreamResponse(status=up_resp.status, headers=resp_headers)
+                await resp.prepare(request)
+                async for chunk in up_resp.content.iter_chunked(65536):
+                    await resp.write(chunk)
+                await resp.write_eof()
+                return resp
+        except aiohttp.ClientError as e:
+            return web.Response(status=502, text=f"ComfyUI upstream unavailable (starting?): {e}\n")
+
+    async def run_servers():
+        ssl_ctx = ssl.create_default_context(cafile=SA_CA_PATH) if os.path.exists(SA_CA_PATH) else None
+        proxy_app = web.Application(client_max_size=1024 * 1024 * 1024)
+        proxy_app["client"] = aiohttp.ClientSession(auto_decompress=False)
+        proxy_app["k8s_client"] = aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=ssl_ctx))
+        proxy_app.router.add_route("*", "/{path_info:.*}", proxy_http)
+
+        metrics_app = web.Application()
+        metrics_app.router.add_get("/metrics", handle_metrics)
+
+        proxy_runner = web.AppRunner(proxy_app, access_log=None)
+        metrics_runner = web.AppRunner(metrics_app, access_log=None)
+        await proxy_runner.setup()
+        await metrics_runner.setup()
+
+        await web.TCPSite(proxy_runner, "0.0.0.0", LISTEN_PORT).start()
+        await web.TCPSite(metrics_runner, "0.0.0.0", METRICS_PORT).start()
+        print(f"[GPU-PROXY] Listening on :{LISTEN_PORT} (metrics :{METRICS_PORT}) -> KEDA {KEDA_NAMESPACE}/{KEDA_SCALEDOBJECT}", flush=True)
+
+        idle_task = asyncio.create_task(idle_coordinator_loop(proxy_app))
+        try:
+            await asyncio.Event().wait()
+        finally:
+            idle_task.cancel()
+            await proxy_app["client"].close()
+            await proxy_app["k8s_client"].close()
+            await proxy_runner.cleanup()
+            await metrics_runner.cleanup()
+
+    if __name__ == "__main__":
+        asyncio.run(run_servers())

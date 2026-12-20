@@ -1,4 +1,7 @@
-# Local exported GCP Secret Manager JSON, Google Cloud WIF credentials, Open-WebUI Postgres Database Backups
-My-CISC4900-ESO.json
-05-External-Secrets-Operator/wif-credentials.json
+# Local exported GCP Secret Manager JSON, WIF credentials, backups
+01-Hardware-OS-Configuration/.ssh/config
+01-Hardware-OS-Configuration/wsl.conf
+07-External-Secrets-Operator/My-Google-Cloud-Platform-CSS.yaml
+07-External-Secrets-Operator/wif-credentials.json
 OpenWebUI-Backup/
+My-CISC4900-ESO.json

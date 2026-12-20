@@ -11,14 +11,13 @@ data:
     reranking = true
     pooling = rank
     flash-attn = on
-    threads = 4
-    parallel = 2
+    threads = 12
+    threads-batch = 16
+    parallel = 1
     cont-batching = true
-    batch-size = 4096
+    batch-size = 2048
     ubatch-size = 2048
-    ctx-size = 16384
-    cache-type-k = q8_0
-    cache-type-v = q8_0
+    ctx-size = 8192
     metrics = true
 
     [Qwen3-Reranker-0.6B_(Q8_0)]

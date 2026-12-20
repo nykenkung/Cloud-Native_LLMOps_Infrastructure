@@ -1,0 +1,629 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-database-cache
+  namespace: grafana
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: "CISC4900"
+data:
+  Grafana-Database-Cache.json: |
+    {
+      "annotations": {
+        "list": []
+      },
+      "description": "Stateful Data & Semantic Cache observability for CloudNativePG PostgreSQL clusters and Valkey 8.0.",
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 1,
+      "id": null,
+      "links": [],
+      "panels": [
+        {
+          "id": 1,
+          "type": "row",
+          "title": "CloudNativePG PostgreSQL Clusters (Dynamic Cluster Filter: $cluster)",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 0
+          },
+          "panels": []
+        },
+        {
+          "id": 2,
+          "title": "CNPG Collector Health (Up = 1)",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 6,
+            "x": 0,
+            "y": 1
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "cnpg_collector_up{cluster=~\"$cluster\"}",
+              "legendFormat": "{{cluster}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "DOWN",
+                      "color": "red"
+                    },
+                    "1": {
+                      "text": "UP",
+                      "color": "green"
+                    }
+                  }
+                }
+              ],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 3,
+          "title": "Shared Buffer Cache Hit Ratio",
+          "type": "gauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 6,
+            "x": 6,
+            "y": 1
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (cluster) (rate(cnpg_pg_stat_database_blks_hit{cluster=~\"$cluster\"}[5m])) / clamp_min(sum by (cluster) (rate(cnpg_pg_stat_database_blks_hit{cluster=~\"$cluster\"}[5m]) + rate(cnpg_pg_stat_database_blks_read{cluster=~\"$cluster\"}[5m])), 1)",
+              "legendFormat": "{{cluster}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 1,
+              "unit": "percentunit",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 0.9
+                  },
+                  {
+                    "color": "green",
+                    "value": 0.98
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 4,
+          "title": "Database Sizes (Application DBs)",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 12,
+            "x": 12,
+            "y": 1
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "cnpg_pg_database_size_bytes{cluster=~\"$cluster\", datname!~\"template.*|postgres\"}",
+              "legendFormat": "{{cluster}} / {{datname}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            }
+          }
+        },
+        {
+          "id": 5,
+          "title": "PostgreSQL Transaction Throughput (Commits/s & Rollbacks/s)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 6
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (cluster, datname) (rate(cnpg_pg_stat_database_xact_commit{cluster=~\"$cluster\", datname!~\"template.*|postgres\"}[5m]))",
+              "legendFormat": "Commits/s - {{cluster}}/{{datname}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (cluster, datname) (rate(cnpg_pg_stat_database_xact_rollback{cluster=~\"$cluster\", datname!~\"template.*|postgres\"}[5m]))",
+              "legendFormat": "Rollbacks/s - {{cluster}}/{{datname}}",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            }
+          }
+        },
+        {
+          "id": 6,
+          "title": "PostgreSQL Backend Connections vs Max Connections",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 6
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (cluster) (cnpg_backends_total{cluster=~\"$cluster\"})",
+              "legendFormat": "Total Connections - {{cluster}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (cluster) (cnpg_backends_total{cluster=~\"$cluster\", state=\"active\"})",
+              "legendFormat": "Active - {{cluster}}",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "cnpg_pg_settings_setting{cluster=~\"$cluster\", name=\"max_connections\"}",
+              "legendFormat": "max_connections - {{cluster}}",
+              "refId": "C"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "PostgreSQL WAL Archiver Failures, Deadlocks & Conflicts",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 6,
+            "w": 24,
+            "x": 0,
+            "y": 13
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "cnpg_pg_stat_archiver_failed_count{cluster=~\"$cluster\"}",
+              "legendFormat": "WAL Failed Count - {{cluster}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (cluster) (increase(cnpg_pg_stat_database_deadlocks{cluster=~\"$cluster\"}[5m]))",
+              "legendFormat": "Deadlocks (5m) - {{cluster}}",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (cluster) (rate(cnpg_pg_stat_database_conflicts{cluster=~\"$cluster\"}[5m]))",
+              "legendFormat": "Conflicts/s - {{cluster}}",
+              "refId": "C"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "type": "row",
+          "title": "Valkey 8.0 Semantic Cache (litellm-valkey \u2014 redis_exporter :9121)",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 19
+          },
+          "panels": []
+        },
+        {
+          "id": 9,
+          "title": "Valkey Health, Connected Clients & Stored Keys",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 8,
+            "x": 0,
+            "y": 20
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "redis_up{namespace=\"litellm\"}",
+              "legendFormat": "Valkey Up",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "redis_connected_clients{namespace=\"litellm\"}",
+              "legendFormat": "Connected Clients",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(redis_db_keys{namespace=\"litellm\"})",
+              "legendFormat": "Cached Keys",
+              "refId": "C"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 10,
+          "title": "Valkey Semantic Cache Hit Ratio",
+          "type": "gauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 8,
+            "x": 8,
+            "y": 20
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(redis_keyspace_hits_total{namespace=\"litellm\"}[5m]) / clamp_min(rate(redis_keyspace_hits_total{namespace=\"litellm\"}[5m]) + rate(redis_keyspace_misses_total{namespace=\"litellm\"}[5m]), 1)",
+              "legendFormat": "Hit Ratio",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 1,
+              "unit": "percentunit",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 0.3
+                  },
+                  {
+                    "color": "green",
+                    "value": 0.6
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 11,
+          "title": "Valkey Memory Used vs 1.5GB Maxmemory",
+          "type": "gauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 8,
+            "x": 16,
+            "y": 20
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "redis_memory_used_bytes{namespace=\"litellm\"} / clamp_min(redis_memory_max_bytes{namespace=\"litellm\"}, 1)",
+              "legendFormat": "Memory % of Limit",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 1,
+              "unit": "percentunit",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 0.75
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.9
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 12,
+          "title": "Valkey Operations, Hits/s, Misses/s & LRU Evictions/s",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 25
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(redis_commands_processed_total{namespace=\"litellm\"}[5m])",
+              "legendFormat": "Commands/s",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(redis_keyspace_hits_total{namespace=\"litellm\"}[5m])",
+              "legendFormat": "Keyspace Hits/s",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(redis_keyspace_misses_total{namespace=\"litellm\"}[5m])",
+              "legendFormat": "Keyspace Misses/s",
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(redis_evicted_keys_total{namespace=\"litellm\"}[5m])",
+              "legendFormat": "LRU Evicted Keys/s",
+              "refId": "D"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            }
+          }
+        },
+        {
+          "id": 13,
+          "title": "Valkey Memory Footprint (Used / RSS / Maxmemory)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 25
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "redis_memory_used_bytes{namespace=\"litellm\"}",
+              "legendFormat": "Used Memory",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "redis_memory_used_rss_bytes{namespace=\"litellm\"}",
+              "legendFormat": "RSS Memory",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "redis_memory_max_bytes{namespace=\"litellm\"}",
+              "legendFormat": "Maxmemory (1.5GB)",
+              "refId": "C"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            }
+          }
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": [
+        "cisc4900",
+        "postgresql",
+        "cnpg",
+        "valkey",
+        "cache",
+        "data"
+      ],
+      "templating": {
+        "list": [
+          {
+            "name": "cluster",
+            "label": "CNPG Cluster",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "prometheus"
+            },
+            "definition": "label_values(cnpg_collector_up, cluster)",
+            "query": {
+              "query": "label_values(cnpg_collector_up, cluster)",
+              "refId": "StandardVariableQuery"
+            },
+            "includeAll": true,
+            "multi": true,
+            "allValue": ".*",
+            "current": {
+              "selected": true,
+              "text": [
+                "All"
+              ],
+              "value": [
+                "$__all"
+              ]
+            },
+            "refresh": 2,
+            "sort": 1
+          }
+        ]
+      },
+      "time": {
+        "from": "now-1h",
+        "to": "now"
+      },
+      "title": "CISC4900 CloudNativePG (PostgreSQL & pgvector) + Valkey Cache",
+      "uid": "cisc4900-database-cache"
+    }

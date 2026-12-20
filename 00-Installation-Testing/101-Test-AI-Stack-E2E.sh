@@ -44,19 +44,19 @@ echo "==========================================================================
 
 check_cluster
 
-LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-config -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
-LLAMA_API_KEY="${LLAMA_API_KEY:-$(kubectl get secret -n llamacpp-rocm llamacpp-api-key -o jsonpath='{.data.api-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
+LITELLM_API_KEY="${LITELLM_API_KEY:-$(kubectl get secret -n litellm my-litellm-postgres-secret -o jsonpath='{.data.master-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
+LLAMA_API_KEY="${LLAMA_API_KEY:-$(kubectl get secret -n llamacpp-rocm my-llamacpp-secret -o jsonpath='{.data.api-key}' 2>/dev/null | base64 -d 2>/dev/null || echo '')}"
 
 # 1. CloudNativePG & pgvector
 echo ""
 echo "=== 1. CloudNativePG & pgvector Vector Engine ==="
 PG_POD=$(kubectl get pods -n open-webui -l cnpg.io/cluster=open-webui-postgres,role=primary -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "open-webui-postgres-1")
 if kubectl get pod -n open-webui "$PG_POD" >/dev/null 2>&1; then
-  PGV_CHECK=$(kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d open-webui-db -tAc "SELECT extversion FROM pg_extension WHERE extname = 'vector';" 2>/dev/null || echo "")
+  PGV_CHECK=$(kubectl exec -n open-webui "$PG_POD" -c postgres -- psql -U postgres -d my-open-webui-db -tAc "SELECT extversion FROM pg_extension WHERE extname = 'vector';" 2>/dev/null || echo "")
   if [ -n "$PGV_CHECK" ]; then
-    log_pass "CloudNativePG Primary ($PG_POD) active; pgvector v${PGV_CHECK} installed in open-webui-db."
+    log_pass "CloudNativePG Primary ($PG_POD) active; pgvector v${PGV_CHECK} installed in my-open-webui-db."
   else
-    log_fail "pgvector extension missing in open-webui-db on $PG_POD."
+    log_fail "pgvector extension missing in my-open-webui-db on $PG_POD."
   fi
 else
   log_fail "CloudNativePG pod ($PG_POD) not found in namespace open-webui."

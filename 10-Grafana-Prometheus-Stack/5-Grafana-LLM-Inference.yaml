@@ -1,0 +1,606 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-llm-inference
+  namespace: grafana
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: "CISC4900"
+data:
+  Grafana-LLM-Inference.json: |
+    {
+      "annotations": {
+        "list": []
+      },
+      "description": "RED-method observability for llama.cpp ROCm LLM, CPU RAG Reranker and LiteLLM API Gateway.",
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 1,
+      "id": null,
+      "links": [],
+      "panels": [
+        {
+          "id": 1,
+          "type": "row",
+          "title": "LLM Inference Engine (llama.cpp ROCm \u2014 app=llamacpp-rocm)",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 0
+          },
+          "panels": []
+        },
+        {
+          "id": 2,
+          "title": "LLM Active Processing, Queue & Busy Slots",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 7,
+            "x": 0,
+            "y": 1
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:requests_processing{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Processing",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:requests_deferred{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Deferred Queue",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:n_busy_slots_per_decode{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Busy Slots",
+              "refId": "C"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 1
+                  },
+                  {
+                    "color": "red",
+                    "value": 3
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 3,
+          "title": "MTP Speculative Acceptance Rate",
+          "type": "gauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 5,
+            "x": 7,
+            "y": 1
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:spec_decode_num_accepted_tokens_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"} / clamp_min(llamacpp:spec_decode_num_draft_tokens_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}, 1)",
+              "legendFormat": "MTP Accept %",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 1,
+              "unit": "percentunit",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 0.5
+                  },
+                  {
+                    "color": "green",
+                    "value": 0.7
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 4,
+          "title": "LLM Token Counters & KV Prefix Cache",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 12,
+            "x": 12,
+            "y": 1
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:tokens_predicted_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Generated Tokens",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:prompt_tokens_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Prompt Tokens",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:prompt_tokens_cached_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Cached Prompt Tokens",
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:n_tokens_max{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Peak Seq Tokens",
+              "refId": "D"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            }
+          }
+        },
+        {
+          "id": 5,
+          "title": "LLM Token Throughput (Eval / Prefill / 2m Avg tok/s)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 14,
+            "x": 0,
+            "y": 6
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:predicted_tokens_seconds{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Eval Speed (tok/s)",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:prompt_tokens_seconds{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "Prefill Speed (tok/s)",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(llamacpp:tokens_predicted_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}[2m])",
+              "legendFormat": "Gen Rate (2m avg tok/s)",
+              "refId": "C"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            }
+          }
+        },
+        {
+          "id": 6,
+          "title": "LLM KV Cache Utilization & Max Sequence Length",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 10,
+            "x": 14,
+            "y": 6
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:kv_cache_usage_ratio{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"}",
+              "legendFormat": "KV Cache Usage %",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:kv_cache_tokens{namespace=\"llamacpp-rocm\", app=\"llamacpp-rocm\"} / 131072",
+              "legendFormat": "KV Tokens / 128K Ctx",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 1,
+              "unit": "percentunit"
+            }
+          }
+        },
+        {
+          "id": 7,
+          "type": "row",
+          "title": "RAG Cross-Encoder Reranker (llama.cpp CPU \u2014 app=llamacpp-reranker)",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 13
+          },
+          "panels": []
+        },
+        {
+          "id": 8,
+          "title": "Reranker Active Slots, Queue & Total Prompt Tokens",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 6,
+            "w": 10,
+            "x": 0,
+            "y": 14
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:requests_processing{namespace=\"llamacpp-rocm\", app=\"llamacpp-reranker\"}",
+              "legendFormat": "Processing",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:requests_deferred{namespace=\"llamacpp-rocm\", app=\"llamacpp-reranker\"}",
+              "legendFormat": "Deferred",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:n_busy_slots_per_decode{namespace=\"llamacpp-rocm\", app=\"llamacpp-reranker\"}",
+              "legendFormat": "Busy Slots",
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:prompt_tokens_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-reranker\"}",
+              "legendFormat": "Scored Prompt Tokens",
+              "refId": "D"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "title": "Reranker Scoring Throughput (tok/s)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 6,
+            "w": 14,
+            "x": 10,
+            "y": 14
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "llamacpp:prompt_tokens_seconds{namespace=\"llamacpp-rocm\", app=\"llamacpp-reranker\"}",
+              "legendFormat": "Rerank Speed (tok/s)",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(llamacpp:prompt_tokens_total{namespace=\"llamacpp-rocm\", app=\"llamacpp-reranker\"}[2m])",
+              "legendFormat": "Scoring Rate (2m avg tok/s)",
+              "refId": "B"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "type": "row",
+          "title": "LiteLLM API Gateway (namespace=litellm)",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 20
+          },
+          "panels": []
+        },
+        {
+          "id": 11,
+          "title": "LiteLLM Request Latency (P50 / P95 / P99)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 21
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "histogram_quantile(0.50, sum(rate(litellm_llm_api_latency_metric_bucket{namespace=\"litellm\"}[5m])) by (le))",
+              "legendFormat": "P50 (s)",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "histogram_quantile(0.95, sum(rate(litellm_llm_api_latency_metric_bucket{namespace=\"litellm\"}[5m])) by (le))",
+              "legendFormat": "P95 (s)",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "histogram_quantile(0.99, sum(rate(litellm_llm_api_latency_metric_bucket{namespace=\"litellm\"}[5m])) by (le))",
+              "legendFormat": "P99 (s)",
+              "refId": "C"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            }
+          }
+        },
+        {
+          "id": 12,
+          "title": "LiteLLM API Requests & Failures (by Model)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 21
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(litellm_proxy_total_requests_metric_total{namespace=\"litellm\"}[5m])) by (requested_model)",
+              "legendFormat": "Req/s - {{requested_model}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(litellm_proxy_failed_requests_metric_total{namespace=\"litellm\"}[5m])) by (requested_model)",
+              "legendFormat": "Failed/s - {{requested_model}}",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(litellm_proxy_total_requests_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Cumulative - {{requested_model}}",
+              "refId": "C"
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "title": "LiteLLM Cumulative Tokens (Input / Output / Reasoning)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 0,
+            "y": 28
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(litellm_input_tokens_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Input - {{requested_model}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(litellm_output_tokens_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Output - {{requested_model}}",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(litellm_output_reasoning_tokens_metric_total{namespace=\"litellm\"}) by (requested_model)",
+              "legendFormat": "Reasoning - {{requested_model}}",
+              "refId": "C"
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "title": "LiteLLM Gateway Token Rate (5m tok/s)",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 7,
+            "w": 12,
+            "x": 12,
+            "y": 28
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(litellm_input_tokens_metric_total{namespace=\"litellm\"}[5m])) by (requested_model)",
+              "legendFormat": "Input tok/s - {{requested_model}}",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(litellm_output_tokens_metric_total{namespace=\"litellm\"}[5m])) by (requested_model)",
+              "legendFormat": "Output tok/s - {{requested_model}}",
+              "refId": "B"
+            }
+          ]
+        }
+      ],
+      "refresh": "15s",
+      "schemaVersion": 39,
+      "tags": [
+        "cisc4900",
+        "llm",
+        "llamacpp",
+        "reranker",
+        "litellm",
+        "rocm"
+      ],
+      "templating": {
+        "list": []
+      },
+      "time": {
+        "from": "now-1h",
+        "to": "now"
+      },
+      "title": "CISC4900 LLM Inference (LLaMAcpp-ROCm & Reranker) + LiteLLM Gateway",
+      "uid": "cisc4900-llm-inference"
+    }
